@@ -1,16 +1,27 @@
 # Shomsky Linux documentation
 
+- [Welcome](welcome.md) — what Shomsky Linux is, how it helps AI researchers, a first walkable example
+- [Use cases](use-cases.md) — AI research scenarios supported today, plus extrapolated small-laptop studies
+- [Research writeup](writeup.md) — goal as an AI + command-line platform, first session, existing UX, pipelines on smaller devices
 - [Operator manual](../llm.txt) — start, stop, build, mounts, in-shell verbs, requirements, licenses
 - [LLM engagement](llm.md) — load this before changing code or answering as the in-shell agent ([plain text](llm.txt))
 - [Architecture Decision Records](adr/README.md)
+  - [ADR-0000: What is an ADR](adr/0000-what-is-an-adr.md)
   - [ADR-0001: Alpine + LLM Linux shell](adr/0001-alpine-llm-linux-shell.md)
+  - [ADR-0002: Rust language and style](adr/0002-rust-language-and-style.md)
+  - [ADR-0003: Runtime integrations](adr/0003-runtime-integrations.md)
+  - [ADR-0004: MCP integration steering](adr/0004-mcp-integration-steering.md)
+  - [ADR-0005: CI integration steering](adr/0005-ci-integration-steering.md)
   - [ADR-0006: MIT / AS-IS / AI contributions](adr/0006-mit-as-is-and-ai-contributions.md)
   - [ADR-0007: shomagent background crew](adr/0007-shomagent-background-crew.md)
-- [ADR-0008: Learn userland verb](adr/0008-learn-userland-verb.md)
-- [ADR-0009: quickyn yes/no CLI](adr/0009-quickyn-yes-no.md)
-- [ADR-0010: Build version](adr/0010-build-version.md)
-- [ADR-0012: :emerge web terminal](adr/0012-emerge-web-terminal.md)
-- [ADR-0013: shomloop scheduled commands](adr/0013-shomloop.md)
+  - [ADR-0008: Learn userland verb](adr/0008-learn-userland-verb.md)
+  - [ADR-0009: quickyn yes/no CLI](adr/0009-quickyn-yes-no.md)
+  - [ADR-0010: Build version](adr/0010-build-version.md)
+  - [ADR-0011: shomagent web](adr/0011-shomagent-web.md)
+  - [ADR-0012: :emerge web terminal](adr/0012-emerge-web-terminal.md)
+  - [ADR-0013: shomloop scheduled commands](adr/0013-shomloop.md)
+  - [ADR-0014: SINE assistant](adr/0014-sine-assistant.md)
+  - [ADR-0015: SINE brand avatars](adr/0015-sine-brand-avatars.md)
 - [Shell modes](shell-modes.md)
 - [Engram (skills)](engram.md)
 - [Learn](learn.md) — `,` / `??` intent → promote to `~/bin` → `shomsky publish`
@@ -18,8 +29,9 @@
 - [quickyn](quickyn.md) — yes/no + confidence from the current model
 - [shomloop](shomloop.md) — scheduled commands, crontab, and `~/.loop/planned_runs.csv`
 - [chat](chat.md) — immersive framed chat with the current model (`:chat`)
-- [sine](sine.md) — SINE plan-then-approve assistant (`:sine` / bare `sine`); [ADR-0014](adr/0014-sine-assistant.md)
+- [sine](sine.md) — SINE plan-then-approve assistant (`:sine` / bare `sine`)
 - [sine-usecase](sine-usecase.md) — example: HN top 10 headlines → CSV once immediately
+- [Import a SINE brand image](import-sine-image.md) — refresh `:sine` avatars from `assets/brand`
 - [MCP (local tools)](mcp.md) — in-container stdio MCP; cmdfreq / top 10 commands
 - [Models](models.md)
 - [Build and publish](build-and-publish.md)
