@@ -22,12 +22,14 @@
   - [ADR-0013: shomloop scheduled commands](adr/0013-shomloop.md)
   - [ADR-0014: SINE assistant](adr/0014-sine-assistant.md)
   - [ADR-0015: SINE brand avatars](adr/0015-sine-brand-avatars.md)
+  - [ADR-0016: shomorchestrate synchronous pipelines](adr/0016-shomorchestrate.md)
 - [Shell modes](shell-modes.md)
 - [Engram (skills)](engram.md)
 - [Learn](learn.md) — `,` / `??` intent → promote to `~/bin` → `shomsky publish`
 - [shomagent](shomagent.md) — background watchers, notification lane, stream-scoped talk
 - [quickyn](quickyn.md) — yes/no + confidence from the current model
 - [shomloop](shomloop.md) — scheduled commands, crontab, and `~/.loop/planned_runs.csv`
+- [shomorchestrate](shomorchestrate.md) — synchronous pipelines (`shomorc` / `shomorchestrate`)
 - [chat](chat.md) — immersive framed chat with the current model (`:chat`)
 - [sine](sine.md) — SINE plan-then-approve assistant (`:sine` / bare `sine`)
 - [sine-usecase](sine-usecase.md) — example: HN top 10 headlines → CSV once immediately

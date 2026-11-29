@@ -84,7 +84,7 @@ COPY assets/brand/*.txt ./assets/brand/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
     mkdir -p /out \
- && cargo build --release -p engram-shell -p engram-cmdfreq -p shomagent -p shomsky -p quickyn -p shomloop \
+ && cargo build --release -p engram-shell -p engram-cmdfreq -p shomagent -p shomsky -p quickyn -p shomloop -p shomorchestrate \
  && cp target/release/engram-shell /out/engram-shell \
  && cp target/release/engram-cmdfreq /out/engram-cmdfreq \
  && cp target/release/shomagent /out/shomagent \
@@ -92,7 +92,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && cp target/release/shomsky /out/shomsky \
  && cp target/release/quickyn /out/quickyn \
  && cp target/release/shomloop /out/shomloop \
- && strip /out/engram-shell /out/engram-cmdfreq /out/shomagent /out/shomagentd /out/shomsky /out/quickyn /out/shomloop
+ && cp target/release/shomorchestrate /out/shomorchestrate \
+ && strip /out/engram-shell /out/engram-cmdfreq /out/shomagent /out/shomagentd /out/shomsky /out/quickyn /out/shomloop /out/shomorchestrate
 
 # ---------------------------------------------------------------------------
 # Runtime
@@ -132,6 +133,7 @@ COPY --from=workspace /out/shomagentd /usr/local/bin/shomagentd
 COPY --from=workspace /out/shomsky /usr/local/bin/shomsky
 COPY --from=workspace /out/quickyn /usr/local/bin/quickyn
 COPY --from=workspace /out/shomloop /usr/local/bin/shomloop
+COPY --from=workspace /out/shomorchestrate /usr/local/bin/shomorchestrate
 COPY --from=mistral /out/mistralrs /usr/local/bin/mistralrs
 COPY containers/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY containers/shomsky-tests.sh /usr/local/bin/shomsky-tests
@@ -143,12 +145,14 @@ RUN chmod 755 /usr/local/bin/engram-shell \
               /usr/local/bin/shomsky \
               /usr/local/bin/quickyn \
               /usr/local/bin/shomloop \
+              /usr/local/bin/shomorchestrate \
               /usr/local/bin/mistralrs \
               /usr/local/bin/entrypoint.sh \
               /usr/local/bin/shomsky-tests \
+ && ln -sf /usr/local/bin/shomorchestrate /usr/local/bin/shomorc \
  && mkdir -p /engram/models /engram/skills /engram/user /opt/shomsky \
               /engram/user/bin /engram/user/share/man/man1 \
-              /etc/shomsky/shomagent_crew.d /run/shomagent \
+              /etc/shomsky/shomagent_crew.d /etc/shomsky/shomorc.d /run/shomagent \
  && chmod 755 /engram /engram/models /engram/skills /engram/user \
  && if ! grep -q '/usr/local/bin/engram-shell' /etc/shells 2>/dev/null; then \
       echo '/usr/local/bin/engram-shell' >> /etc/shells; \

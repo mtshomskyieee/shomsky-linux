@@ -231,7 +231,7 @@ A line looks like a command when any of these hold
     Or the first token's basename is a learned command: a file at
     ~/bin/<name> whose name is ASCII letters, digits, hyphen, or underscore.
     Or that basename is in the allowlist. First-party names on it:
-        shomagent  shomsky  quickyn  shomloop
+        shomagent  shomsky  quickyn  shomloop  shomorc  shomorchestrate
     Also the BusyBox-shaped names: ls cd pwd cat echo mkdir rm cp mv touch
     head tail grep find wc uname whoami id env export apk chmod chown ln
     which git sh ash wget curl tar and the rest of the list in that file.
@@ -248,8 +248,8 @@ an earlier step already took them (package rewrite, learn, meta).
 A new script verb that must run without the model has to be added to that
 allowlist, or be installed under ~/bin, or get its own parser the way
 shominstall does. Clap definitions for the binaries live in
-crates/shomagent, crates/shomsky, crates/quickyn, and crates/shomloop
-under src/bin/.
+crates/shomagent, crates/shomsky, crates/quickyn, crates/shomloop, and
+crates/shomorchestrate under src/bin/.
 
 shominstall — Alpine packages
 
@@ -389,6 +389,7 @@ shomloop — scheduled commands
     Frequencies:
         hourly                         0 * * * *
         daily                          0 0 * * *
+        twice a day | twice daily      0 8,20 * * *
         daily at 5pm | 5:30pm | 17:00  that minute and hour
         weekly                         Sunday 00:00
         weekly on monday [at 5pm]      that weekday
@@ -397,6 +398,25 @@ shomloop — scheduled commands
         five cron fields               passed through
 
     :menu → shomloop
+
+shomorc / shomorchestrate — synchronous pipelines
+
+    Binary shomorchestrate with symlink shomorc. TOML pipelines under
+    /engram/user/.shomorc/, ~/.shomorc/, and /etc/shomsky/shomorc.d/
+    (ships mts.toml). Steps: shomagent, shell, quickyn, append.
+    {stepid} binds to shomagent#N from an earlier step. Context between
+    model calls is clipped. Retries back off and may ask quickyn.
+    Prefer :sine verb shomorc to write the TOML. Detail:
+    docs/shomorchestrate.md, ADR-0016.
+
+    shomorc run <name|file.toml>
+    shomorc check <name|file.toml>
+    shomorc list
+    shomorc logs [name]
+    shomorc schedule "<frequency>" <name>
+        Appends a shomloop row: shomorc run <name>.
+
+    :menu → System → shomorc run
         New loop, logs, and per-run edit / disable / enable / delete.
     Detail: docs/shomloop.md.
 

@@ -5,8 +5,8 @@ use std::process::ExitCode;
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use shomloop::{
-    default_ledger_path,     ensure_crond, format_logs, list_runs, load, log_dir, next_id, now_stamp,
-    parse_frequency, restore_notice, run_job, save, sync_crontab, PlannedRun, FREQUENCY_HELP,
+    default_ledger_path, ensure_crond, format_logs, list_runs, load, log_dir, parse_frequency,
+    restore_notice, run_job, save, schedule, sync_crontab, PlannedRun, FREQUENCY_HELP,
 };
 
 #[derive(Debug, Parser)]
@@ -129,21 +129,8 @@ fn dispatch() -> Result<i32> {
             let Some((frequency, rest)) = args.split_first() else {
                 bail!("usage: shomloop \"<frequency>\" <command>\n{FREQUENCY_HELP}");
             };
-            let cron = parse_frequency(frequency)?;
             let command = join_cmd(rest)?;
-            let path = default_ledger_path();
-            let mut runs = load(&path)?;
-            let id = next_id(&runs);
-            runs.push(PlannedRun {
-                id,
-                enabled: true,
-                frequency: frequency.trim().to_string(),
-                cron: cron.clone(),
-                command: command.clone(),
-                created_at: now_stamp(),
-            });
-            save(&path, &runs)?;
-            install(&runs).context("ledger saved; crontab update failed")?;
+            let (id, cron) = schedule(frequency, &command)?;
             println!("scheduled {id} ({cron}) {command}");
             Ok(0)
         }

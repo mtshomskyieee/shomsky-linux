@@ -68,6 +68,7 @@ pub enum Category {
     Scripts,
     Shomagent,
     Shomloop,
+    Shomorc,
     System,
     Web,
     /// After Web so digits 1–9 / 0 keep their old targets.
@@ -75,8 +76,8 @@ pub enum Category {
 }
 
 impl Category {
-    /// Left column: first ten alphabetical, Theme last (no digit jump).
-    pub const ALL: [Category; 11] = [
+    /// Left column: first ten get digit jumps; Theme last (no digit).
+    pub const ALL: [Category; 12] = [
         Category::Editor,
         Category::Help,
         Category::Learn,
@@ -85,6 +86,7 @@ impl Category {
         Category::Scripts,
         Category::Shomagent,
         Category::Shomloop,
+        Category::Shomorc,
         Category::System,
         Category::Web,
         Category::Theme,
@@ -100,6 +102,7 @@ impl Category {
             Category::Scripts => "Scripts",
             Category::Shomagent => "shomagent",
             Category::Shomloop => "shomloop",
+            Category::Shomorc => "shomorc",
             Category::System => "System",
             Category::Web => "Web",
             Category::Theme => "Theme",
@@ -161,6 +164,8 @@ pub struct MenuState {
     shomagent_sub: Option<ShomagentSub>,
     /// Planned run waiting for edit / enable / disable / delete / logs.
     loop_pick: Option<LoopPick>,
+    /// Pipeline waiting for run / check / logs / schedule.
+    orc_pick: Option<OrcPick>,
     web_clear_confirm: bool,
     web_history_path: PathBuf,
     web_history: Vec<crate::web_history::Visit>,
@@ -219,6 +224,8 @@ enum ItemKind {
     OpenEdit(String),
     /// A planned shomloop run. Enter asks how to manage it.
     Loop(LoopRef),
+    /// A shomorc pipeline. Enter asks how to manage it.
+    Orc(OrcRef),
     /// Persist and apply a TUI color theme.
     SetTheme(Theme),
     /// Persist and apply a `:sine` avatar.
@@ -251,6 +258,25 @@ enum LoopVerb {
     Logs,
 }
 
+/// One pipeline shown in the shomorc section.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OrcRef {
+    name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OrcPick {
+    name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OrcVerb {
+    Run,
+    Check,
+    Logs,
+    Schedule,
+}
+
 impl MenuState {
     pub fn new(ctx: &MenuContext) -> Self {
         Self {
@@ -262,6 +288,7 @@ impl MenuState {
             package_pick: None,
             shomagent_sub: None,
             loop_pick: None,
+            orc_pick: None,
             web_clear_confirm: false,
             web_history_path: ctx.web_history_path.clone(),
             web_history: ctx.web_history.clone(),
@@ -290,6 +317,7 @@ impl MenuState {
             || self.saved_pick.is_some()
             || self.package_pick.is_some()
             || self.loop_pick.is_some()
+            || self.orc_pick.is_some()
             || matches!(self.shomagent_sub, Some(ShomagentSub::PromptFile { .. }))
     }
 
@@ -411,6 +439,10 @@ impl MenuState {
             self.loop_pick = None;
             return;
         }
+        if self.orc_pick.is_some() {
+            self.orc_pick = None;
+            return;
+        }
         if self.shomagent_sub.is_some() {
             self.clear_shomagent_sub();
             return;
@@ -457,6 +489,10 @@ impl MenuState {
             self.loop_pick = None;
             return;
         }
+        if self.orc_pick.is_some() {
+            self.orc_pick = None;
+            return;
+        }
         if self.shomagent_sub.is_some() {
             self.clear_shomagent_sub();
             return;
@@ -497,6 +533,10 @@ impl MenuState {
         }
         if self.loop_pick.is_some() {
             self.loop_pick = None;
+            return None;
+        }
+        if self.orc_pick.is_some() {
+            self.orc_pick = None;
             return None;
         }
         if self.shomagent_sub.is_some() {
@@ -576,6 +616,9 @@ impl MenuState {
         if self.loop_pick.is_some() {
             return None;
         }
+        if self.orc_pick.is_some() {
+            return None;
+        }
         if matches!(self.shomagent_sub, Some(ShomagentSub::PromptFile { .. })) {
             return self.confirm_filename();
         }
@@ -640,6 +683,12 @@ impl MenuState {
                     id: loop_ref.id,
                     enabled: loop_ref.enabled,
                     frequency: loop_ref.frequency.clone(),
+                });
+                None
+            }
+            ItemKind::Orc(orc_ref) => {
+                self.orc_pick = Some(OrcPick {
+                    name: orc_ref.name.clone(),
                 });
                 None
             }
@@ -752,6 +801,21 @@ impl MenuState {
         Some(MenuAction::InsertLine(line))
     }
 
+    fn confirm_orc(&mut self, verb: OrcVerb) -> Option<MenuAction> {
+        let Some(pick) = self.orc_pick.take() else {
+            return None;
+        };
+        let line = match verb {
+            OrcVerb::Run => format!("shomorc run {}", pick.name),
+            OrcVerb::Check => format!("shomorc check {}", pick.name),
+            OrcVerb::Logs => format!("shomorc logs {}", pick.name),
+            OrcVerb::Schedule => {
+                format!("shomorc schedule \"twice a day\" {}", pick.name)
+            }
+        };
+        Some(MenuAction::InsertLine(line))
+    }
+
     fn confirm_web_clear(&mut self) {
         let _ = crate::web_history::clear(&self.web_history_path);
         self.web_history.clear();
@@ -826,6 +890,7 @@ fn items_for(
         Category::Shomagent => shomagent_root_items(),
         Category::Web => web_items(web_history),
         Category::Shomloop => shomloop_items(),
+        Category::Shomorc => shomorc_items(),
         Category::Help => vec![
             Item {
                 label: "full help".into(),
@@ -968,6 +1033,64 @@ fn shomloop_items() -> Vec<Item> {
         Err(e) => {
             v.push(Item {
                 label: "(could not read planned runs)".into(),
+                detail: e.to_string(),
+                kind: ItemKind::InfoOnly,
+            });
+        }
+    }
+    v
+}
+
+fn shomorc_items() -> Vec<Item> {
+    let mut v = vec![
+        Item {
+            label: "list".into(),
+            detail: "Show every pipeline (shomorc list)".into(),
+            kind: ItemKind::InsertLine("shomorc list".into()),
+        },
+        Item {
+            label: "run".into(),
+            detail: "Prefill shomorc run — type a pipeline name".into(),
+            kind: ItemKind::InsertLine("shomorc run ".into()),
+        },
+        Item {
+            label: "logs".into(),
+            detail: "Show last run logs for every pipeline".into(),
+            kind: ItemKind::InsertLine("shomorc logs".into()),
+        },
+    ];
+    match shomorchestrate::list_pipeline_info() {
+        Ok(pipes) if pipes.is_empty() => {
+            v.push(Item {
+                label: "(no pipelines)".into(),
+                detail: ":sine can write one, or drop a .toml under /engram/user/.shomorc/"
+                    .into(),
+                kind: ItemKind::InfoOnly,
+            });
+        }
+        Ok(pipes) => {
+            for p in pipes {
+                let sched = match &p.schedule {
+                    Some(s) => {
+                        let on = if s.enabled { "on" } else { "off" };
+                        format!("#{} {on} {}", s.id, s.frequency)
+                    }
+                    None => "unscheduled".into(),
+                };
+                let last = p.last_run.as_deref().unwrap_or("never");
+                v.push(Item {
+                    label: format!("{}  {} steps", p.name, p.steps),
+                    detail: format!(
+                        "{}  {sched}  last={last}  — Enter: run / check / logs / schedule",
+                        p.kinds
+                    ),
+                    kind: ItemKind::Orc(OrcRef { name: p.name }),
+                });
+            }
+        }
+        Err(e) => {
+            v.push(Item {
+                label: "(could not read pipelines)".into(),
                 detail: e.to_string(),
                 kind: ItemKind::InfoOnly,
             });
@@ -1378,6 +1501,21 @@ fn event_loop(state: &mut MenuState) -> MenuAction {
                     return a;
                 }
             }
+            Key::Char(c)
+                if state.orc_pick.is_some()
+                    && matches!(c, 'r' | 'R' | 'c' | 'C' | 'l' | 'L' | 's' | 'S') =>
+            {
+                esc_armed = false;
+                let verb = match c.to_ascii_lowercase() {
+                    'r' => OrcVerb::Run,
+                    'c' => OrcVerb::Check,
+                    'l' => OrcVerb::Logs,
+                    _ => OrcVerb::Schedule,
+                };
+                if let Some(a) = state.confirm_orc(verb) {
+                    return a;
+                }
+            }
             Key::Enter => {
                 esc_armed = false;
                 if let Some(a) = state.activate() {
@@ -1645,6 +1783,11 @@ fn menu_detail(state: &MenuState, items: &[Item]) -> String {
             "#{} {state_word} {}  [e]dit [d]isable [n] enable [x] delete [l]ogs",
             pick.id, pick.frequency
         )
+    } else if let Some(pick) = &state.orc_pick {
+        format!(
+            "{}  [r]un [c]heck [l]ogs [s]chedule",
+            pick.name
+        )
     } else if let Some((name, status)) = &state.package_pick {
         match status {
             PackageStatus::Installed if crate::packages::is_essential(name) => {
@@ -1786,9 +1929,9 @@ mod tests {
         assert_eq!(Category::Scripts.label(), "Scripts");
         assert!(Category::ALL.contains(&Category::Editor));
         assert_eq!(Category::Editor.label(), "Editor");
-        assert_eq!(Category::ALL.len(), 11);
+        assert_eq!(Category::ALL.len(), 12);
         assert_eq!(Category::Theme.label(), "Theme");
-        // First ten stay alphabetical; Theme is appended (no digit jump).
+        // First ten stay alphabetical; Web then Theme are appended.
         let labels: Vec<_> = Category::ALL[..10]
             .iter()
             .map(|c| c.label().to_ascii_lowercase())
@@ -1796,7 +1939,8 @@ mod tests {
         let mut sorted = labels.clone();
         sorted.sort();
         assert_eq!(labels, sorted);
-        assert_eq!(Category::ALL[10], Category::Theme);
+        assert_eq!(Category::ALL[10], Category::Web);
+        assert_eq!(Category::ALL[11], Category::Theme);
         assert_eq!(digit_category_index('1'), Some(0));
         assert_eq!(digit_category_index('0'), Some(9));
         assert!(digit_category_index('0').unwrap() < Category::Theme.index());
@@ -1925,6 +2069,8 @@ mod tests {
         assert_eq!(Category::Shomagent.label(), "shomagent");
         assert!(Category::ALL.contains(&Category::Shomloop));
         assert_eq!(Category::Shomloop.label(), "shomloop");
+        assert!(Category::ALL.contains(&Category::Shomorc));
+        assert_eq!(Category::Shomorc.label(), "shomorc");
         let s = MenuState::new(&ctx());
         // Jump to category and confirm root actions exist.
         let mut s = s;
@@ -1964,6 +2110,41 @@ mod tests {
         assert_eq!(
             s.activate(),
             Some(MenuAction::InsertLine("shomloop ".into()))
+        );
+    }
+
+    #[test]
+    fn shomorc_overlay_actions() {
+        let mut s = MenuState::new(&ctx());
+        s.orc_pick = Some(OrcPick {
+            name: "mts".into(),
+        });
+        assert_eq!(
+            s.confirm_orc(OrcVerb::Run),
+            Some(MenuAction::InsertLine("shomorc run mts".into()))
+        );
+        s.orc_pick = Some(OrcPick {
+            name: "mts".into(),
+        });
+        assert_eq!(
+            s.confirm_orc(OrcVerb::Check),
+            Some(MenuAction::InsertLine("shomorc check mts".into()))
+        );
+        s.orc_pick = Some(OrcPick {
+            name: "mts".into(),
+        });
+        assert_eq!(
+            s.confirm_orc(OrcVerb::Logs),
+            Some(MenuAction::InsertLine("shomorc logs mts".into()))
+        );
+        s.orc_pick = Some(OrcPick {
+            name: "mts".into(),
+        });
+        assert_eq!(
+            s.confirm_orc(OrcVerb::Schedule),
+            Some(MenuAction::InsertLine(
+                "shomorc schedule \"twice a day\" mts".into()
+            ))
         );
     }
 
