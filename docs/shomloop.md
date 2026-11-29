@@ -37,6 +37,7 @@ shomloop delete 1
 |--------|------|
 | `hourly` | `0 * * * *` |
 | `daily` | `0 0 * * *` |
+| `twice a day`, `twice daily` | `0 8,20 * * *` (08:00 and 20:00) |
 | `daily at 5pm`, `daily at 5:30pm`, `daily at 17:00` | minute and hour that day |
 | `weekly` | Sunday 00:00 (`0 0 * * 0`) |
 | `weekly on monday`, `weekly on monday at 5pm` | that weekday |

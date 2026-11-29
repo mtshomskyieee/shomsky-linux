@@ -19,7 +19,7 @@ Generic chrome: `src/split_frame.rs`. SINE fills it as:
 | Pane | Content |
 |------|---------|
 | Left top | Brand avatar (`:menu` → Theme → avatar), independent of chrome color: **navi eye**, **coffee mug**, **laptop**, **mana flame**, **leaf** (img2ascii), or **braille bunny** ([`sine_image.txt`](sine_image.txt)). Sources under `assets/brand/` + `assets/sine_image.txt`. Import / rest+busy: [import-sine-image.md](import-sine-image.md), [ADR-0015](adr/0015-sine-brand-avatars.md) |
-| Left bottom | agents / loops / files — roster, enabled shomloops due within 24h (with relative next-fire), then files this session touched; Tab to files, ↑↓ select, Enter opens a full-screen numbered/wrapped viewer (Esc closes; `e` opens the editor), empty draft + `e` opens the editor for the selected file |
+| Left bottom | agents / loops / orcs / files — roster, enabled shomloops due within 24h, known `shomorc` pipelines, then files this session touched; Tab to files, ↑↓ select, Enter opens a full-screen numbered/wrapped viewer (Esc closes; `e` opens the editor), empty draft + `e` opens the editor for the selected file |
 | Right top | Plans, step results, idle notes (line-wrapped); header shows live `ctx N tok · est P%`; Tab to agent, ↑↓ / PgUp/PgDn scroll |
 | Right bottom | Chat history (line-wrapped); same context meter in the chat header; Tab to chat, ↑↓ / PgUp/PgDn scroll |
 | Status | Mode, `auto` on/off, phase, context meter, `focus:input\|files\|agent\|chat` |
@@ -101,9 +101,12 @@ plan or step error the eyes settle on `x` until the next request. The
 agents/loops list refreshes during long shell steps and about twice a minute
 otherwise. One-shot webpage plans use `web` → `shomagent list`/`roster` →
 `ask`/`stop` with id `0` (SINE binds stale/zero ids to the live roster). When
-the ask includes a schedule (daily / loop / “at 4am”), the plan should write a
-job script under `/engram/user/`, run it once if testing now, then
-`shomloop "<frequency>" /engram/user/<job>.sh` — not an interactive-only plan.
+the ask is a gated / multi-step / twice-a-day **pipeline**, SINE uses verb
+`shomorc` and writes `/engram/user/.shomorc/<name>.toml` (see
+[shomorchestrate](shomorchestrate.md)) — do not hand-author TOML. When the ask
+is a **one-command** schedule (daily / loop / “at 4am”), the plan should write
+a job script under `/engram/user/`, run it once if testing now, then
+`shomloop "<frequency>" /engram/user/<job>.sh`.
 If a shell step fails (wrong member id, or `shomagent ask` overwhelms the local
 model on a large page), SINE **halts** the plan, skips remaining steps, and
 prints recourse in the agent pane.
@@ -157,6 +160,7 @@ instant a reply returns. One pass per quiet stretch. Not in hallucination mode.
 
 - [ADR-0014](adr/0014-sine-assistant.md)
 - [ADR-0015](adr/0015-sine-brand-avatars.md) / [import-sine-image.md](import-sine-image.md) — brand avatars
+- [ADR-0016](adr/0016-shomorchestrate.md) / [shomorchestrate](shomorchestrate.md) — pipelines SINE can construct
 - [sine-usecase.md](sine-usecase.md) — HN top-10 headlines once-immediate scenario
 - [chat.md](chat.md) — simpler framed chat without tools
 - [shomagent.md](shomagent.md), [shomloop.md](shomloop.md), [mcp.md](mcp.md)

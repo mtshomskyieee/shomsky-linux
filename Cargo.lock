@@ -310,6 +310,7 @@ dependencies = [
  "serde_yaml",
  "shomagent",
  "shomloop",
+ "shomorchestrate",
  "shomsky",
  "thiserror 2.0.19",
  "tokio",
@@ -1283,6 +1284,21 @@ dependencies = [
  "clap",
  "csv",
  "libc",
+]
+
+[[package]]
+name = "shomorchestrate"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "quickyn",
+ "regex",
+ "serde",
+ "serde_json",
+ "shomloop",
+ "tokio",
+ "toml",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/engram-cmdfreq", "crates/shomagent", "crates/shomsky", "crates/quickyn", "crates/shomloop"]
+members = [".", "crates/engram-cmdfreq", "crates/shomagent", "crates/shomsky", "crates/quickyn", "crates/shomloop", "crates/shomorchestrate"]
 exclude = ["tools/img2ascii"]
 # Brand converter is offline-only:
 #   cargo run --manifest-path tools/img2ascii/Cargo.toml -- assets/brand
@@ -24,6 +24,7 @@ clap = { version = "4", features = ["derive", "env"] }
 engram-cmdfreq = { path = "crates/engram-cmdfreq" }
 quickyn = { path = "crates/quickyn" }
 shomloop = { path = "crates/shomloop" }
+shomorchestrate = { path = "crates/shomorchestrate" }
 shomagent = { path = "crates/shomagent" }
 shomsky = { path = "crates/shomsky" }
 futures-util = "0.3"

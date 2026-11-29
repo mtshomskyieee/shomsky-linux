@@ -6,6 +6,7 @@ pub const FREQUENCY_HELP: &str = "\
 accepted frequencies:
   hourly
   daily [at 5pm|5:30pm|17:00]
+  twice a day | twice daily
   weekly [on monday] [at 5pm]
   monthly [at 5pm]
   every N minutes
@@ -25,6 +26,7 @@ pub fn parse_frequency(input: &str) -> Result<String> {
     let cron = match parts.as_slice() {
         ["hourly"] => "0 * * * *".to_string(),
         ["daily"] => "0 0 * * *".to_string(),
+        ["twice", "a", "day"] | ["twice", "daily"] => "0 8,20 * * *".to_string(),
         ["weekly"] => "0 0 * * 0".to_string(),
         ["monthly"] => "0 0 1 * *".to_string(),
         ["daily", "at", time] => {
@@ -158,6 +160,8 @@ mod tests {
     fn phrases() {
         assert_eq!(parse_frequency("hourly").unwrap(), "0 * * * *");
         assert_eq!(parse_frequency("daily").unwrap(), "0 0 * * *");
+        assert_eq!(parse_frequency("twice a day").unwrap(), "0 8,20 * * *");
+        assert_eq!(parse_frequency("twice daily").unwrap(), "0 8,20 * * *");
         assert_eq!(parse_frequency("Daily At 5PM").unwrap(), "0 17 * * *");
         assert_eq!(parse_frequency("daily at 5:30pm").unwrap(), "30 17 * * *");
         assert_eq!(parse_frequency("daily at 17:00").unwrap(), "0 17 * * *");

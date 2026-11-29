@@ -1,0 +1,46 @@
+name = "mts"
+workdir = "/engram/user"
+
+[context]
+max_chars = 4000
+quickyn_chars = 1000
+
+[retry]
+tries = 3
+backoff_secs = 2
+backoff_cap_secs = 60
+
+[[step]]
+id = "open"
+kind = "shomagent"
+command = "web https://michael-t-shomsky.org"
+
+[[step]]
+id = "extract"
+kind = "shomagent"
+command = "ask {open} \"top 10 topics and links, one per line title<TAB>url, no other text\""
+
+[[step]]
+id = "judge"
+kind = "quickyn"
+input = ["extract", "file:mts_store.csv"]
+question = "Are any of these topics absent from the stored list?"
+
+[[step]]
+id = "save"
+kind = "append"
+when = "judge:yes"
+src = "new_rows"
+dest = "mts_store.csv"
+
+[[step]]
+id = "log"
+kind = "append"
+when = "always"
+dest = "mts_runs_log.md"
+
+[[step]]
+id = "close"
+kind = "shomagent"
+when = "always"
+command = "stop {open}"

@@ -24,10 +24,11 @@ mode. See [ADR-0001](adr/0001-alpine-llm-linux-shell.md).
 |-------|------------------------------|
 | [`engram-shell`](shell-modes.md) | The prompt. Agent mode runs real tools. Hallucination mode is an in-memory shell with no disk writes. Root mode is BusyBox with the model off. |
 | [shomagent](shomagent.md) | Background members: a watched process, a document, or a live page. `ask` and `talk` are aimed at one member. Findings show up between prompts. |
-| [shomloop](shomloop.md) | A phrase (`daily at 4am`, `hourly`) becomes a crontab line. The ledger is `~/.loop/planned_runs.csv`. |
+| [shomloop](shomloop.md) | A phrase (`daily at 4am`, `hourly`, `twice a day`) becomes a crontab line. The ledger is `~/.loop/planned_runs.csv`. |
+| [shomorchestrate](shomorchestrate.md) | Synchronous pipelines (`shomorc`): clipped context, retries, `shomagent` steps. `:sine` writes the TOML. |
 | [quickyn](quickyn.md) | One yes/no plus a confidence score. Exit `0` / `1` so a script can branch. |
 | [learn](learn.md) | A `,` or `??` line is intent. The shell shows a real command, runs it after confirm, and can install it under `~/bin` with a man page and a BATS test. |
-| [SINE](sine.md) | Plan, then approve. It composes `shell`, `shomagent`, `quickyn`, and `shomloop` instead of inventing a new tool surface. |
+| [SINE](sine.md) | Plan, then approve. It composes `shell`, `shomagent`, `quickyn`, `shomloop`, and `shomorc` instead of inventing a new tool surface. |
 | [`:chat`](chat.md) | Framed talk with the current model. No tools. Useful when the question is the model, not the filesystem. |
 | [Skills](engram.md) and [MCP](mcp.md) | Markdown manuals under `/engram/skills`, plus stdio tool servers (command frequency ships first). Nothing listens on a port. |
 | [Models](models.md) | Aliases from `tiny` (~400 MB, about 2 GB RAM) up through 7B Q4 weights. `ENGRAM_TOOL_STYLE=text` is the path for models that cannot emit native tool calls. |
@@ -242,5 +243,6 @@ Open questions this platform is built to sit with, rather than to close:
   different aliases, or when cron uses no model except `quickyn`.
 
 Further reading: [operator manual](../llm.txt), [models](models.md),
-[shomagent](shomagent.md), [shomloop](shomloop.md), [SINE](sine.md),
+[shomagent](shomagent.md), [shomloop](shomloop.md),
+[shomorchestrate](shomorchestrate.md), [SINE](sine.md),
 [sine-usecase](sine-usecase.md), [learn](learn.md), [quickyn](quickyn.md).

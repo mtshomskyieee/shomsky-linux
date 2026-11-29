@@ -167,6 +167,8 @@ pub fn looks_like_shell_command(line: &str) -> bool {
         "shomsky",
         "quickyn",
         "shomloop",
+        "shomorc",
+        "shomorchestrate",
         // Interpreters / package managers commonly installed via shominstall.
         "python",
         "python3",
@@ -222,6 +224,12 @@ mod tests {
         assert!(looks_like_shell_command(
             "shomloop \"daily at 5pm\" echo hello"
         ));
+    }
+
+    #[test]
+    fn shomorc_runs_as_direct_shell() {
+        assert!(looks_like_shell_command("shomorc run mts"));
+        assert!(looks_like_shell_command("shomorchestrate list"));
     }
 
     #[test]

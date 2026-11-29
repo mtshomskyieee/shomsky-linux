@@ -62,6 +62,7 @@ Workspace ([ADR-0002](adr/0002-rust-language-and-style.md)):
 | `shomsky` | `crates/shomsky/` | learn registry and `shomsky publish` |
 | `quickyn` | `crates/quickyn/` | yes/no + confidence CLI |
 | `shomloop` | `crates/shomloop/` | scheduled commands, crontab, planned-run CSV |
+| `shomorchestrate` | `crates/shomorchestrate/` | synchronous pipelines (`shomorc` symlink) |
 
 `engram-shell` modules: `main.rs` (CLI, `--once`, `--script`, `--self-test`), `config.rs`, `modes.rs`, `repl.rs`, `llm.rs`, `tools/`, `mcp/`, `skills.rs`, `ui.rs`, `menu.rs`, `spinner.rs`, `completer.rs`, `learn/`, `halluc_fs.rs`, `halluc_session.rs`, `quickyn_tui.rs`, `chat_tui.rs`, `web_tui.rs`, `emerge.rs`, `split_frame.rs`, `sine_tui.rs`.
 
@@ -90,7 +91,9 @@ Tests: unit tests live next to the module. Behavior and golden paths live in `te
 | `/etc/shomsky/shomagent_crew.d/` | System crew drop-ins. `./shomagent_crew.d/` overrides the same `name`. |
 | `/run/shomagent/` | Control socket and notify lane. |
 | `/usr/local/bin/engram-shell` | The shell. |
-| `/usr/local/bin/{shomagent,shomagentd,shomsky,quickyn,shomloop,engram-cmdfreq,mistralrs}` | Crew, publish, yes/no, schedules, MCP, inference. |
+| `/usr/local/bin/{shomagent,shomagentd,shomsky,quickyn,shomloop,shomorchestrate,shomorc,engram-cmdfreq,mistralrs}` | Crew, publish, yes/no, schedules, pipelines, MCP, inference. |
+| `/etc/shomsky/shomorc.d/` | System pipeline drop-ins (e.g. `mts.toml`). |
+| `/engram/user/.shomorc/` | SINE-written pipelines. |
 
 ## Modes
 
@@ -150,7 +153,19 @@ Files over 1000 characters warn on stderr (call still runs). `QUICKYN_STUB_LLM=1
 | `shomloop logs [id]` | Print `/tmp/shomloop` logs |
 | `shomloop enable\|disable\|delete\|edit` | Update the row and rewrite crontab |
 
-`shomloop restore` runs from the entrypoint: rewrite the marked crontab block and start `crond`. Unknown phrases are errors. Agent mode treats `shomloop` as a direct shell command.
+`shomloop restore` runs from the entrypoint: rewrite the marked crontab block and start `crond`. Unknown phrases are errors. Frequencies include `twice a day` / `twice daily`. Agent mode treats `shomloop` as a direct shell command.
+
+## shomorchestrate / shomorc
+
+[shomorchestrate.md](shomorchestrate.md), [ADR-0016](adr/0016-shomorchestrate.md). Synchronous pipelines beside `shomloop`. Alias `shomorc`. Steps: `shomagent`, `shell`, `quickyn`, `append`. Context clipped between steps; retries with backoff and quickyn. Prefer `:sine` verb `shomorc` to write `/engram/user/.shomorc/<name>.toml`.
+
+| Command | Behavior |
+|---------|----------|
+| `shomorc run <name\|file.toml>` | Run steps; exit 0/1 |
+| `shomorc check` / `list` / `logs` | Validate, list, last run log |
+| `shomorc schedule "<freq>" <name>` | `shomloop::schedule` → `shomorc run <name>` |
+
+Agent mode treats `shomorc` / `shomorchestrate` as direct shell commands.
 
 ## chat
 
@@ -158,7 +173,7 @@ Files over 1000 characters warn on stderr (call still runs). `QUICKYN_STUB_LLM=1
 
 ## SINE
 
-[sine.md](sine.md), [ADR-0014](adr/0014-sine-assistant.md). Plan-then-approve assistant (`:sine` or bare `sine`). Split frame with shared chrome (`:menu` → Theme → color and avatar independently): left top brand avatar (navi / coffee / laptop / mana / leaf img2ascii or classic braille bunny — [ADR-0015](adr/0015-sine-brand-avatars.md), [import-sine-image.md](import-sine-image.md)), left bottom agents/loops/files (Tab+↑↓+Enter opens a numbered file viewer; `e` opens the editor overlay), right top agent output, right bottom chat, status + command line. Editor also via `:edit [path]` / `:menu` → Editor (cwd picker + recent under `.edit_history.json`): numbered buffer + file-scoped AI chat, autosave, version ring under `.sine/edits/`, separate `editor_auto` (proposals vs immediate apply). Plans with one local `chat_text_max` call; verbs include `quickyn` for yes/no; user `approve` / `edit` / `cancel`. `auto` is a shell flag. Idle (while the screen is open) reads top commands from the cmdfreq JSON and rewrites `playbook.md`. Session under `/engram/user/.sine/` (skipped in hallucination). `ENGRAM_SINE_STUB=1` for CI. Dependency surface is ADR-0014 only; brand conversion is ADR-0015.
+[sine.md](sine.md), [ADR-0014](adr/0014-sine-assistant.md). Plan-then-approve assistant (`:sine` or bare `sine`). Split frame with shared chrome (`:menu` → Theme → color and avatar independently): left top brand avatar (navi / coffee / laptop / mana / leaf img2ascii or classic braille bunny — [ADR-0015](adr/0015-sine-brand-avatars.md), [import-sine-image.md](import-sine-image.md)), left bottom agents/loops/files (Tab+↑↓+Enter opens a numbered file viewer; `e` opens the editor overlay), right top agent output, right bottom chat, status + command line. Editor also via `:edit [path]` / `:menu` → Editor (cwd picker + recent under `.edit_history.json`): numbered buffer + file-scoped AI chat, autosave, version ring under `.sine/edits/`, separate `editor_auto` (proposals vs immediate apply). Plans with one local `chat_text_max` call; verbs include `quickyn` for yes/no and `shomorc` for pipelines ([ADR-0016](adr/0016-shomorchestrate.md)); user `approve` / `edit` / `cancel`. `auto` is a shell flag. Idle (while the screen is open) reads top commands from the cmdfreq JSON and rewrites `playbook.md`. Session under `/engram/user/.sine/` (skipped in hallucination). `ENGRAM_SINE_STUB=1` for CI. Dependency surface is ADR-0014 (updated for `shomorc`); brand conversion is ADR-0015.
 
 ## shomagent
 
@@ -197,7 +212,7 @@ A new server is an in-image stdio binary plus a `[[mcp_servers]]` entry. Empty `
 | `learn` | on demand via `load_skill` |
 | `ignore_llm_for_these_commands` | on demand; the shell also reads it as the TUI bypass list |
 
-`:menu` / `:m` on a color TTY: Editor, Help, Learn, Modes, Packages, Scripts, shomagent, shomloop, System, Web, Theme. Theme has separate **color** (harbor / coffee / laptop / classic / frutiger-aero-green / frutiger-aero-orange / rainbow / cotton-candy / purple / hacker-green / hacker-amber → `/engram/user/.theme`, `ENGRAM_THEME`) and **avatar** (navi / coffee mug / laptop / mana flame / leaf / bunny → `/engram/user/.avatar`, `ENGRAM_AVATAR`) picks — highlight previews, Space/Enter commits. Under shomagent: list agents, type a filename for `readwrite` / `dream seed` / `refine idea`, or pick an opened document for `ask` / `talk`. Under shomloop: new loop, logs, and per-run edit / disable / enable / delete. `:help` is the same map as text. Both stay available from the ready line.
+`:menu` / `:m` on a color TTY: Editor, Help, Learn, Modes, Packages, Scripts, shomagent, shomloop, shomorc, System, Web, Theme. Theme has separate **color** (harbor / coffee / laptop / classic / frutiger-aero-green / frutiger-aero-orange / rainbow / cotton-candy / purple / hacker-green / hacker-amber → `/engram/user/.theme`, `ENGRAM_THEME`) and **avatar** (navi / coffee mug / laptop / mana flame / leaf / bunny → `/engram/user/.avatar`, `ENGRAM_AVATAR`) picks — highlight previews, Space/Enter commits. Under shomagent: list agents, type a filename for `readwrite` / `dream seed` / `refine idea`, or pick an opened document for `ask` / `talk`. Under shomloop: new loop, logs, and per-run edit / disable / enable / delete. `:help` is the same map as text. Both stay available from the ready line.
 
 ## If you are changing the repository
 
@@ -205,7 +220,7 @@ A new server is an in-image stdio binary plus a `[[mcp_servers]]` entry. Empty `
 2. Keep the musl/CPU image buildable. Do not add a glibc-only dependency to the flagship path.
 3. Keep tool execution and mode checks in the shell.
 4. Cover non-LLM behavior in `tests/cases/` or `--self-test`. Run `docker compose run --rm tests` (or `./tests/run.sh`).
-5. Use `cargo test -p shomagent -p shomsky -p quickyn -p shomloop` for those crates.
+5. Use `cargo test -p shomagent -p shomsky -p quickyn -p shomloop -p shomorchestrate` for those crates.
 6. Write an ADR when the change moves a cross-cutting boundary (sandbox, MCP transport, CI gates, license posture), adds or removes an integration, or would surprise someone who only read the code. Skip ADRs for routine bugfixes and doc clarifications that do not change a decision.
 7. How-to docs stay detailed. ADRs stay short: Status, Date, Context, Decision, Consequences, optional Steering.
 8. Do not commit weights, tokens, or `.env`.
@@ -244,6 +259,7 @@ You are the agent in Shomsky Linux, an Alpine container, talking to a person at 
 | Learn / publish | [adr/0008](adr/0008-learn-userland-verb.md), [learn.md](learn.md) |
 | Yes/no CLI | [adr/0009](adr/0009-quickyn-yes-no.md), [quickyn.md](quickyn.md) |
 | Scheduled commands | [adr/0013](adr/0013-shomloop.md), [shomloop.md](shomloop.md) |
+| Synchronous pipelines | [adr/0016](adr/0016-shomorchestrate.md), [shomorchestrate.md](shomorchestrate.md) |
 | Framed chat | [chat.md](chat.md) |
 | SINE assistant | [sine.md](sine.md), [adr/0014](adr/0014-sine-assistant.md) |
 | SINE brand images | [import-sine-image.md](import-sine-image.md), [adr/0015](adr/0015-sine-brand-avatars.md) |

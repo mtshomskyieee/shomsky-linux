@@ -5,6 +5,7 @@
 
 mod cron;
 mod next;
+mod plan;
 mod run;
 mod schedule;
 mod store;
@@ -14,6 +15,7 @@ pub use cron::{
     END_MARK,
 };
 pub use next::{format_until, next_fire, SOON_HORIZON_SECS};
+pub use plan::schedule;
 pub use run::{format_logs, run_job};
 pub use schedule::{parse_frequency, FREQUENCY_HELP};
 pub use store::{default_ledger_path, list_runs, load, next_id, now_stamp, save, PlannedRun};

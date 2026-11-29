@@ -45,9 +45,10 @@ Allowed dependency surface (code implements only this list):
 | ADR-0013 scheduler | Left-bottom **shomloops:** shows enabled runs from `shomloop::list_runs()` whose next fire (local time via `shomloop::next_fire`) is within 24 hours, sorted soonest-first. Full ledger remains `shomloop list`. No crontab rewrite. enable/disable/delete/edit stay out until this ADR says otherwise |
 | ADR-0008 learn | UX ancestor for plan-then-confirm only. SINE does not call `learn::promote` and does not install scripts |
 | ADR-0009 quickyn | Plan verb `quickyn` calls `quickyn::decide` in-process for yes/no + confidence. Optional `file` arg is pre-prompt context. Prefer this over inventing a shell yes/no |
+| ADR-0016 shomorchestrate | Plan verb `shomorc` validates nested steps, writes `/engram/user/.shomorc/<name>.toml` via the lib, optionally runs the pipeline and schedules `shomorc run <name>` through `shomloop::schedule`. The model emits JSON steps (kinds `shomagent`/`shell`/`quickyn`/`append`); SINE serializes TOML. Prefer this over a heredoc `.toml` or a multi-step job script when the ask is a gated / retried pipeline |
 
 Closed plan verbs the shell may execute after approval: `shell`, `shomagent`,
-`top_commands`, `say`, `quickyn`. Unknown verbs are refused.
+`top_commands`, `say`, `quickyn`, `shomorc`. Unknown verbs are refused.
 
 Touched files appear under **files:** in the left-bottom pane and persist in
 `session.json`. Sources: shell redirects / path-like args / `tee`, files
@@ -66,9 +67,14 @@ roster) to the last attached member still on the roster. Native plan verb
 `shomagent` remains limited to ask/pause/resume/stop/roster (`list` normalizes
 to roster); opening a URL is always via `shell`.
 
-When the operator asks for recurring work (and optionally “also right now”),
-the preferred plan is: write a self-contained job script under `/engram/user/`,
-`chmod +x`, run it once for the test, then a `shell` step
+When the operator asks for a **gated / multi-step / twice-a-day pipeline**,
+the preferred plan is one `shomorc` verb ([ADR-0016](0016-shomorchestrate.md)):
+nested steps with `{stepid}` placeholders (never numeric member ids), optional
+`run_now`, optional `schedule`. SINE writes the TOML; crontab calls `shomorc run`.
+
+When the operator asks for a **one-command** recurring job, the preferred plan
+remains: write a self-contained job script under `/engram/user/`, `chmod +x`,
+run it once for the test, then a `shell` step
 `shomloop "<frequency>" /engram/user/<job>.sh` ([ADR-0013](0013-shomloop.md)).
 The script parses its own member ids; SINE’s id-`0` binding does not apply
 inside `crond`. There is still no native `shomloop` plan verb — create/list/

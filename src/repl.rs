@@ -1086,7 +1086,8 @@ impl Repl {
                 arguments: serde_json::json!({ "command": line }).to_string(),
             },
         };
-        let result = match with_spinner_cancel("running shell", async {
+        let spin = direct_shell_spinner_label(line);
+        let result = match with_spinner_cancel(spin, async {
             tools::execute_tool(
                 &call,
                 self.cfg.mode,
@@ -1100,7 +1101,13 @@ impl Repl {
         .await
         {
             Wait::Cancelled(key) => {
-                println!("{}", spinner::cancel_notice(key, &format!("shell: {line}")));
+                let tag = match spin {
+                    "shomorchestrating" => "shomorc",
+                    "shomlooping" => "shomloop",
+                    "shomagent" | "quickyn" | "shomsky" => spin,
+                    _ => "shell",
+                };
+                println!("{}", spinner::cancel_notice(key, &format!("{tag}: {line}")));
                 return Ok(());
             }
             Wait::Done(result) => result?,
@@ -1392,6 +1399,66 @@ impl Repl {
 
         eprintln!("error: exceeded maximum tool rounds ({MAX_TOOL_ROUNDS})");
         Ok(())
+    }
+}
+
+/// Spinner label for a direct-shell line. First-party CLIs get a named phrase
+/// so the status line is clearly not agent **thinking** (Esc-cancel anxiety).
+fn direct_shell_spinner_label(line: &str) -> &'static str {
+    let first = line
+        .trim()
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    match first {
+        "shomorc" | "shomorchestrate" => "shomorchestrating",
+        "shomloop" => "shomlooping",
+        "shomagent" | "shomagentd" => "shomagent",
+        "quickyn" => "quickyn",
+        "shomsky" => "shomsky",
+        _ => "running shell",
+    }
+}
+
+#[cfg(test)]
+mod spinner_label_tests {
+    use super::direct_shell_spinner_label;
+
+    #[test]
+    fn first_party_spinners() {
+        assert_eq!(
+            direct_shell_spinner_label("shomorc run mts"),
+            "shomorchestrating"
+        );
+        assert_eq!(
+            direct_shell_spinner_label("shomorchestrate list"),
+            "shomorchestrating"
+        );
+        assert_eq!(
+            direct_shell_spinner_label("/usr/local/bin/shomorc check mts"),
+            "shomorchestrating"
+        );
+        assert_eq!(
+            direct_shell_spinner_label("shomloop list"),
+            "shomlooping"
+        );
+        assert_eq!(
+            direct_shell_spinner_label("shomagent ask 1 hi"),
+            "shomagent"
+        );
+        assert_eq!(
+            direct_shell_spinner_label("quickyn \"ready?\""),
+            "quickyn"
+        );
+    }
+
+    #[test]
+    fn other_shell_spinner() {
+        assert_eq!(direct_shell_spinner_label("ls -la"), "running shell");
+        assert_eq!(direct_shell_spinner_label("git status"), "running shell");
     }
 }
 

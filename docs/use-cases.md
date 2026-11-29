@@ -112,6 +112,25 @@ plan-then-approve.
 **Laptop limit.** Each cron tick should be one short `ask` or one
 `quickyn`. Do not open SINE from cron.
 
+### Orchestrated topic watch (twice a day)
+
+**Question.** Can a pipeline open a site, extract topics, gate on “anything
+new?”, append a CSV, and log the outcome — with retries — without the
+researcher watching?
+
+**Tools.** [shomorchestrate](shomorchestrate.md) (`shomorc`) plus
+[shomloop](shomloop.md). Draft with [SINE](sine.md) verb `shomorc` so the
+TOML is written under `/engram/user/.shomorc/`. Image drop-in: `mts` at
+`/etc/shomsky/shomorc.d/mts.toml` (michael-t-shomsky.org → `mts_store.csv` /
+`mts_runs_log.md`).
+
+**Session.** Ask `:sine` for the orchestration, or run
+`shomorc run mts` then `shomorc schedule "twice a day" mts`. Confirm with
+`shomloop list` and `shomorc logs mts`.
+
+**Laptop limit.** Cron calls `shomorc run` only. Context between steps is
+clipped; do not open SINE from cron.
+
 ### Yes/no gate inside a script
 
 **Question.** Can a local model decide skip-or-continue with a confidence
@@ -132,8 +151,9 @@ sent. On `tiny`, keep the file short or accept slow, thin answers.
 any tool runs?
 
 **Tools.** `:sine` / bare `sine` ([sine.md](sine.md)). Closed verbs:
-`shell`, a slice of `shomagent`, `top_commands`, `say`, `quickyn`, plus
-`shomloop` when the ask is a schedule.
+`shell`, a slice of `shomagent`, `top_commands`, `say`, `quickyn`,
+`shomorc` for gated pipelines, plus `shomloop` via `shell` when the ask is
+a one-command schedule.
 
 **Session.** Send a request, read the plan, approve (or leave `auto` on).
 Esc returns to the prompt.
@@ -338,5 +358,6 @@ class of finding is part of the design under test.
 The research bet is spelled out in [writeup.md](writeup.md): draft with the
 interactive UX, then let cron run a narrow script on a small local model.
 Further reading: [welcome.md](welcome.md), [shomagent.md](shomagent.md),
-[shomloop.md](shomloop.md), [quickyn.md](quickyn.md), [sine.md](sine.md),
+[shomloop.md](shomloop.md), [shomorchestrate.md](shomorchestrate.md),
+[quickyn.md](quickyn.md), [sine.md](sine.md),
 [models.md](models.md).

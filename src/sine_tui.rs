@@ -37,11 +37,11 @@ const PLAN_SYSTEM: &str = "\
 You are SINE, a planning assistant inside Shomsky Linux (BusyBox ash, Alpine).
 Prefer first-party Shomsky tools over inventing curl/grep scrapers.
 
-CLOSED verbs — the \"verb\" field must be EXACTLY one of these five strings:
-  shell | shomagent | top_commands | say | quickyn
+CLOSED verbs — the \"verb\" field must be EXACTLY one of these six strings:
+  shell | shomagent | top_commands | say | quickyn | shomorc
 WRONG (never use these as verb): \"shomagent web\", \"shomagent ask\", \"shomagent pause\",
 \"shomagent read\", \"curl\", \"web\", \"schedule\". Those are CLI words inside a \
-shell command, not verbs.
+shell command, not verbs. Do NOT emit TOML and do NOT heredoc a .toml file.
 
 First-party CLI (only via verb shell, args.command):
   shomagent web <url>     headless Chromium; use for any webpage / JS / headlines
@@ -52,11 +52,9 @@ First-party CLI (only via verb shell, args.command):
   shomagent click|type|navigate <id> …
   shomagent watch|spawn|read|readwrite|dream|refine …
   shomloop \"<frequency>\" <command>
-                          ONLY via verb shell, and ONLY when the user asked for
-                          a schedule / loop / daily / cron. Frequency phrases
-                          match shomloop (e.g. \"daily at 4am\"). Prefer pointing
-                          shomloop at a job script file under /engram/user/ \
-(not a giant inline sh -c).
+                          ONLY via verb shell for ONE-COMMAND loops. Frequency phrases
+                          match shomloop (e.g. \"daily at 4am\", \"twice a day\").
+  shomorc run <name>      run a saved pipeline (prefer verb shomorc to create it)
 
 Verb args:
   shell: {\"command\": \"...\"}
@@ -64,17 +62,20 @@ Verb args:
   top_commands: {\"limit\": <n optional>}
   say: {\"text\": \"...\"}
   quickyn: {\"question\": \"...\", \"file\": \"... optional path for context\"}
+  shomorc: {\"name\":\"...\", \"schedule\":\"twice a day optional\", \"run_now\":true, \
+\"steps\":[{\"id\":\"...\",\"kind\":\"shomagent|shell|quickyn|append\",\"command\":\"...\", \
+\"question\":\"...\",\"input\":[\"...\"],\"when\":\"always|<id>:yes|<id>:no\", \
+\"src\":\"new_rows\",\"dest\":\"file.csv\"}]}
 
 Member ids (critical):
 - NEVER invent or reuse numeric ids from chat history or earlier sessions.
 - Interactive (in-plan) web→ask: after every `shomagent web`, list members \
 (roster/`list`), then ask/stop with id 0. SINE binds 0 (or stale ids) to the \
 live roster member. Do not guess 1, 2, 5, etc.
-- Job scripts for shomloop/cron: parse the live id from attach output \
-(`shomagent#N`) or `shomagent list` inside the script. Never hardcode ids. \
-SINE id-0 binding does NOT apply inside crond.
+- Inside shomorc steps: write {open} (step id), never a numeric member id. \
+The runner binds shomagent#N at run time.
 
-ONE-SHOT webpage (no schedule asked) — copy this shape (3–6 steps):
+ONE-SHOT webpage (no schedule, no pipeline) — copy this shape (3–6 steps):
 {\"summary\":\"Fetch HN top 10 headlines to CSV once\",\"steps\":[\
 {\"verb\":\"shell\",\"args\":{\"command\":\"shomagent web https://news.ycombinator.com\"}},\
 {\"verb\":\"shomagent\",\"args\":{\"action\":\"roster\"}},\
@@ -83,35 +84,33 @@ ONE-SHOT webpage (no schedule asked) — copy this shape (3–6 steps):
 {\"verb\":\"shell\",\"args\":{\"command\":\"shomagent stop 0\"}}\
 ]}
 
-SCHEDULED / daily / loop (REQUIRED shape when the user asks for a schedule):
-Write a self-contained job script under /engram/user/, chmod +x, run it once \
-if they also asked to test now, then register shomloop on that script path. \
-Do NOT emit only an interactive web→ask plan when a schedule was requested.
-{\"summary\":\"HN top 10 daily at 4am + test now\",\"steps\":[\
-{\"verb\":\"shell\",\"args\":{\"command\":\"cat > /engram/user/yc_headlines_job.sh <<'EOF'\\n#!/bin/sh\\nset -e\\nout=$(shomagent web https://news.ycombinator.com)\\nid=$(printf '%s\\\\n' \\\"$out\\\" | sed -n 's/.*shomagent#\\\\([0-9][0-9]*\\\\).*/\\\\1/p' | tail -n 1)\\ntest -n \\\"$id\\\"\\nts=$(date -u +%Y%m%dT%H%M%SZ)\\nshomagent ask \\\"$id\\\" \\\"list top 10 story titles and urls as CSV with header rank,title,url\\\" > /engram/user/yc_headlines_$ts.csv\\nshomagent stop \\\"$id\\\"\\nEOF\"}},\
-{\"verb\":\"shell\",\"args\":{\"command\":\"chmod +x /engram/user/yc_headlines_job.sh\"}},\
-{\"verb\":\"shell\",\"args\":{\"command\":\"/engram/user/yc_headlines_job.sh\"}},\
-{\"verb\":\"shell\",\"args\":{\"command\":\"shomloop \\\"daily at 4am\\\" /engram/user/yc_headlines_job.sh\"}}\
-]}
+PIPELINE / orchestration / multi-step with gates, retries, twice-a-day, or \
+several shomagent commands — use ONE verb shomorc (SINE writes the TOML):
+{\"summary\":\"mts topics twice a day\",\"steps\":[{\"verb\":\"shomorc\",\"args\":{\
+\"name\":\"mts\",\"schedule\":\"twice a day\",\"run_now\":true,\"steps\":[\
+{\"id\":\"open\",\"kind\":\"shomagent\",\"command\":\"web https://michael-t-shomsky.org\"},\
+{\"id\":\"extract\",\"kind\":\"shomagent\",\"command\":\"ask {open} \\\"top 10 topics and links, title<TAB>url only\\\"\"},\
+{\"id\":\"judge\",\"kind\":\"quickyn\",\"question\":\"Are any topics new vs the store?\",\"input\":[\"extract\",\"file:mts_store.csv\"]},\
+{\"id\":\"save\",\"kind\":\"append\",\"when\":\"judge:yes\",\"src\":\"new_rows\",\"dest\":\"mts_store.csv\"},\
+{\"id\":\"log\",\"kind\":\"append\",\"when\":\"always\",\"dest\":\"mts_runs_log.md\"},\
+{\"id\":\"close\",\"kind\":\"shomagent\",\"when\":\"always\",\"command\":\"stop {open}\"}\
+]}}]}
+
+ONE-COMMAND schedule (no gates): write a job script, chmod, optional test run, \
+then shell shomloop. Prefer shomorc when there are quickyn gates or several \
+shomagent steps.
 
 Rules:
-- Opening a URL is always verb shell with command shomagent web <url> (or inside a job script).
+- Opening a URL is always verb shell with command shomagent web <url>, or a \
+shomorc step kind shomagent with command web <url>.
 - Do NOT use curl|wget for HTML/JS pages when shomagent web fits.
-- Large sites (cnn.com, etc.): ask for ONE short fact (\"most recent headline title and url only\"). \
-Never ask the model to dump the whole page. Prefer few short asks over one huge ask.
+- Large sites: ask for ONE short fact. Prefer few short asks.
 - Do NOT invent pause/resume loops or duplicate web/ask pairs.
 - Do NOT invent shomloop unless the user asked for a schedule / daily / loop.
-- When the user asks for a schedule (daily / loop / cron / \"at 4am\") — even if they \
-also say \"right now\" / \"test\": you MUST include (1) write job script, (2) chmod, \
-(3) run script once if they asked to test now, (4) shell `shomloop \"<frequency>\" \
-/engram/user/<job>.sh`. Omitting shomloop when a schedule was requested is WRONG.
-- Prefer a durable script path under /engram/user/ (survives for cron); avoid \
-relying on /tmp for the scheduled job body.
-- For yes/no use verb quickyn (not shell).
-- Local file edits: prefer a heredoc write (`cat > path <<'EOF'…EOF`), not \
-grep -v rewrites or shomagent ask on a file path.
-- Inside JSON string values, escape every double-quote as \\\" (shell may still \
-use single quotes).
+- Multi-step or gated recurring work → verb shomorc (not a heredoc .toml).
+- For yes/no use verb quickyn (or a quickyn step inside shomorc).
+- Local file edits: prefer a heredoc write, not grep -v rewrites.
+- Inside JSON string values, escape every double-quote as \\\".
 - Output ONLY one JSON object. No markdown fences. Prefer few steps.";
 
 /// Max completion tokens for a SINE plan. 512 truncates multi-step web plans
@@ -121,8 +120,9 @@ const PLAN_MAX_TOKENS: u32 = 1536;
 const IDLE_SYSTEM: &str = "\
 You are SINE idle mode. Given the operator's most-used shell commands, write a
 short playbook (markdown, under 20 lines) on using first-party tools better:
-shomagent (web, watch, ask, read/readwrite), shomloop, quickyn, :sine, :top.
-Prefer shomagent web over curl for pages. Be concrete. No preamble.";
+shomagent (web, watch, ask, read/readwrite), shomloop, shomorc, quickyn, :sine, :top.
+Prefer shomagent web over curl for pages. Prefer shomorc for gated pipelines.
+Be concrete. No preamble.";
 
 const STUB_SUMMARY: &str = "stub: list top commands then say hello";
 /// Quiet time after the last fielded request (or keystroke) before idle playbook.
@@ -466,10 +466,12 @@ fn sanitize_trailing_commas(input: &str) -> String {
 fn normalize_plan_step(step: PlanStep) -> Result<PlanStep> {
     let verb = step.verb.trim();
     match verb {
-        "shell" | "shomagent" | "top_commands" | "say" | "quickyn" => Ok(PlanStep {
-            verb: verb.to_string(),
-            args: step.args,
-        }),
+        "shell" | "shomagent" | "top_commands" | "say" | "quickyn" | "shomorc" => {
+            Ok(PlanStep {
+                verb: verb.to_string(),
+                args: step.args,
+            })
+        }
         "web" => Ok(shell_shomagent_web(&step.args)),
         other if other.starts_with("shomagent ") => {
             let action = other["shomagent ".len()..].trim();
@@ -1233,6 +1235,28 @@ async fn refresh_roster(state: &mut SineState) {
         }
         Err(_) => lines.push("  (ledger unavailable)".into()),
     }
+    lines.push("shomorcs:".into());
+    match shomorchestrate::list_pipeline_info() {
+        Ok(pipes) if pipes.is_empty() => {
+            lines.push("  (none)".into());
+        }
+        Ok(pipes) => {
+            for p in pipes.into_iter().take(8) {
+                let sched = match &p.schedule {
+                    Some(s) => {
+                        let on = if s.enabled { "on" } else { "off" };
+                        format!("{} {on}", s.frequency)
+                    }
+                    None => "unscheduled".into(),
+                };
+                lines.push(format!(
+                    "  {}  {} steps  {sched}",
+                    p.name, p.steps
+                ));
+            }
+        }
+        Err(_) => lines.push("  (unavailable)".into()),
+    }
     // Session + playbook + last plan always appear when present; then touched files.
     if state.allow_persist {
         let session_path = state.sine_dir.join("session.json");
@@ -1262,8 +1286,8 @@ async fn refresh_roster(state: &mut SineState) {
     }
     state
         .frame
-        .set_leaf_header("left_bottom", "agents / loops / files");
-    // Keep scroll across refreshes so shomloops stay visible (do not snap to files).
+        .set_leaf_header("left_bottom", "agents / loops / orcs / files");
+    // Keep scroll across refreshes so loops/orcs stay visible (do not snap to files).
     state
         .frame
         .set_slot_lines_preserve_scroll(Slot::LeftBottom, lines);
@@ -1343,13 +1367,12 @@ async fn make_plan(cfg: Config, intent: String) -> Result<(SinePlan, Option<LlmT
                 ChatMessage::assistant_text(&raw),
                 ChatMessage::user(format!(
                     "Previous reply failed ({e1}). Reply with ONLY a short JSON plan. \
-                     verb must be exactly shell|shomagent|top_commands|say|quickyn — \
-                     never \"shomagent web\". If the operator asked for daily/loop/schedule: \
-                     write /engram/user/<job>.sh (web; parse shomagent#id; ask; write CSV; stop), \
-                     chmod +x, run once if they asked to test now, then \
-                     shomloop \"<frequency>\" /engram/user/<job>.sh. \
-                     One-shot only (no schedule): web → roster → ask/stop id 0. \
-                     At most 6 steps."
+                     verb must be exactly shell|shomagent|top_commands|say|quickyn|shomorc — \
+                     never \"shomagent web\". Multi-step / gated / twice-a-day pipelines: \
+                     one verb shomorc with nested steps (kinds shomagent|shell|quickyn|append); \
+                     use {{stepid}} not numeric member ids; do not emit TOML. \
+                     One-command schedule: job script + shomloop. \
+                     One-shot only: web → roster → ask/stop id 0. Prefer few steps."
                 )),
             ];
             let raw2 = llm
@@ -2140,8 +2163,50 @@ async fn execute_step(step: &PlanStep, state: &mut SineState) -> Result<String> 
                 }
             }
         }
+        "shomorc" => execute_shomorc(&step.args, state).await,
         other => bail!("unknown verb '{other}'"),
     }
+}
+
+async fn execute_shomorc(args: &serde_json::Value, state: &mut SineState) -> Result<String> {
+    let (path, pipe) = shomorchestrate::write_from_sine_args(args)
+        .context("shomorc: validate/write pipeline")?;
+    state.touch_file(&path);
+    let mut out = format!(
+        "wrote {} ({} steps)\n{}",
+        path.display(),
+        pipe.step.len(),
+        shomorchestrate::to_toml(&pipe).unwrap_or_default()
+    );
+
+    let run_now = args
+        .get("run_now")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if run_now {
+        let result = shomorchestrate::run_pipeline(&pipe)
+            .await
+            .context("shomorc: run")?;
+        out.push_str(&format!(
+            "\nrun exit={} dir={}",
+            result.exit_code,
+            result.run_path.display()
+        ));
+        if result.exit_code != 0 {
+            out.push_str("\n(pipeline failed)");
+        }
+    }
+
+    if let Some(freq) = args.get("schedule").and_then(|v| v.as_str()) {
+        let freq = freq.trim();
+        if !freq.is_empty() {
+            let cmd = format!("shomorc run {}", pipe.name);
+            let (id, cron) = shomloop::schedule(freq, &cmd)
+                .context("shomorc: schedule")?;
+            out.push_str(&format!("\nscheduled {id} ({cron}) {cmd}"));
+        }
+    }
+    Ok(out)
 }
 
 /// Heuristic paths a shell command likely wrote or referenced under cwd / absolute.
@@ -2937,7 +3002,7 @@ mod tests {
         for step in &plan.steps {
             assert!(matches!(
                 step.verb.as_str(),
-                "shell" | "shomagent" | "top_commands" | "say" | "quickyn"
+                "shell" | "shomagent" | "top_commands" | "say" | "quickyn" | "shomorc"
             ));
         }
     }
@@ -2947,6 +3012,84 @@ mod tests {
         let raw = r#"{"summary":"gate","steps":[{"verb":"quickyn","args":{"question":"ship it?"}}]}"#;
         let plan = parse_plan_json(raw).unwrap();
         assert_eq!(plan.steps[0].verb, "quickyn");
+    }
+
+    #[test]
+    fn parse_plan_accepts_shomorc() {
+        let raw = r#"{"summary":"orc","steps":[{"verb":"shomorc","args":{"name":"mts","run_now":false,"steps":[{"id":"open","kind":"shomagent","command":"web https://example.com"},{"id":"close","kind":"shomagent","command":"stop {open}"}]}}]}"#;
+        let plan = parse_plan_json(raw).unwrap();
+        assert_eq!(plan.steps[0].verb, "shomorc");
+        assert_eq!(plan.steps[0].args["name"], "mts");
+    }
+
+    #[test]
+    fn shomorc_write_from_args_roundtrip() {
+        let home = std::env::temp_dir().join(format!("sine-shomorc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        // write_from_sine_args uses /engram/user/.shomorc — exercise the lib validator.
+        let args = serde_json::json!({
+            "name": "unit_mts",
+            "workdir": home.to_string_lossy(),
+            "steps": [
+                {"id":"open","kind":"shomagent","command":"web https://example.com"},
+                {"id":"extract","kind":"shomagent","command":"ask {open} \"topics\""},
+                {"id":"judge","kind":"quickyn","question":"new?","input":["extract"]},
+                {"id":"save","kind":"append","when":"judge:yes","src":"new_rows","dest":"store.csv"},
+                {"id":"close","kind":"shomagent","when":"always","command":"stop {open}"}
+            ]
+        });
+        let pipe = shomorchestrate::from_parts(
+            "unit_mts",
+            Some(home.to_str().unwrap()),
+            args["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| shomorchestrate::Step {
+                    id: s["id"].as_str().unwrap().into(),
+                    kind: shomorchestrate::StepKind::parse(s["kind"].as_str().unwrap()).unwrap(),
+                    when: s
+                        .get("when")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("always")
+                        .into(),
+                    command: s.get("command").and_then(|v| v.as_str()).map(|x| x.into()),
+                    question: s.get("question").and_then(|v| v.as_str()).map(|x| x.into()),
+                    input: s
+                        .get("input")
+                        .and_then(|v| v.as_array())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    src: s.get("src").and_then(|v| v.as_str()).map(|x| x.into()),
+                    dest: s.get("dest").and_then(|v| v.as_str()).map(|x| x.into()),
+                    body: None,
+                })
+                .collect(),
+        )
+        .unwrap();
+        let text = shomorchestrate::to_toml(&pipe).unwrap();
+        assert!(text.contains("kind = \"shomagent\""));
+        assert!(text.contains("ask {open}"));
+        let err = shomorchestrate::from_parts(
+            "bad",
+            None,
+            vec![shomorchestrate::Step {
+                id: "a".into(),
+                kind: shomorchestrate::StepKind::Shomagent,
+                when: "always".into(),
+                command: Some("ask {missing} hi".into()),
+                question: None,
+                input: vec![],
+                src: None,
+                dest: None,
+                body: None,
+            }],
+        );
+        assert!(err.is_err());
     }
 
     #[test]
@@ -3145,11 +3288,15 @@ mod tests {
             "planner must list roster and use id 0 placeholders"
         );
         assert!(
-            PLAN_SYSTEM.contains("shomloop")
-                && PLAN_SYSTEM.contains("daily at 4am")
-                && PLAN_SYSTEM.contains("yc_headlines_job.sh")
-                && PLAN_SYSTEM.contains("Omitting shomloop"),
-            "planner must prefer job script + shomloop when a schedule is asked"
+            PLAN_SYSTEM.contains("shomorc")
+                && PLAN_SYSTEM.contains("twice a day")
+                && PLAN_SYSTEM.contains("{open}")
+                && PLAN_SYSTEM.contains("Do NOT emit TOML"),
+            "planner must prefer verb shomorc for gated/scheduled pipelines"
+        );
+        assert!(
+            PLAN_SYSTEM.contains("shomloop") && PLAN_SYSTEM.contains("daily at 4am"),
+            "planner still knows one-command shomloop schedules"
         );
     }
 
