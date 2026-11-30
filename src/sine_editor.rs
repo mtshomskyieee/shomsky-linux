@@ -997,6 +997,8 @@ struct EditorState {
     pending: Option<PendingProposal>,
     status: String,
     busy: bool,
+    /// `^G` help overlay is open (any key closes it).
+    help: bool,
 }
 
 impl EditorState {
@@ -1049,6 +1051,7 @@ impl EditorState {
             pending: None,
             status: String::new(),
             busy: false,
+            help: false,
         })
     }
 
@@ -1071,13 +1074,13 @@ impl EditorState {
 
     fn relayout(&mut self) {
         let (term_rows, cols) = crate::term::term_size();
-        let cols = cols.clamp(40, crate::term::MAX_COLS);
-        let left_w = left_cols(cols);
+        let lay = editor_layout(term_rows, cols);
+        let left_w = lay.left_w;
         if left_w != self.wrap_cols {
             self.wrap_cols = left_w;
         }
         self.rows = wrap_numbered_lines(&self.buf.to_text(), left_w);
-        let body = file_body_rows(term_rows.clamp(8, crate::term::MAX_ROWS));
+        let body = lay.file_h;
         self.ensure_cursor_visible(body);
         let max_scroll = self.rows.len().saturating_sub(body);
         self.scroll = self.scroll.min(max_scroll);
@@ -1417,8 +1420,7 @@ fn wrap_plain(text: &str, width: usize) -> Vec<String> {
 }
 
 fn file_body_rows(term_rows: usize) -> usize {
-    // outer top + outer bottom + pane header
-    term_rows.saturating_sub(3).max(1)
+    editor_layout(term_rows, 80).file_h
 }
 
 /// Find the display row index for a 1-based source line and column.
@@ -1491,140 +1493,198 @@ fn first_gutter_lineno(row: &str) -> Option<usize> {
 
 fn draw(state: &EditorState) {
     let (term_rows, cols) = crate::term::term_size();
+    render(state, term_rows, cols).flush();
+}
+
+/// Pure frame for a `term_rows`×`cols` terminal.
+/// Editor geometry shared by render, scrolling, and paging.
+///
+/// ```text
+/// row 0        ┌ edit ── …/src/main.rs ● ┬──────────────────┐
+/// row 1        │ editor                  │ chat ── ctx …    │
+/// rows 2..     │  1│ fn main() {         │ you: …           │
+///              │                         ├──────────────────┤ composer rule
+///              │                         │ > _              │
+/// rule_y       ├─────────────────────────┴──────────────────┤
+/// status_y     │ ● main.rs  L1:C1  25%    saved    v1/1 …   │
+/// frame bottom └────────────────────────────────────────────┘
+/// rows-2..     ^S Save   ^O Open  …   (pico key bar)
+/// ```
+struct EditorLayout {
+    rows: usize,
+    cols: usize,
+    inner_w: usize,
+    left_w: usize,
+    right_w: usize,
+    div_x: usize,
+    /// Rule above the status line.
+    rule_y: usize,
+    status_y: usize,
+    /// Visible file rows (below the pane header).
+    file_h: usize,
+    /// Visible chat rows (below the header, above the composer rule).
+    chat_h: usize,
+    composer_y: usize,
+}
+
+fn editor_layout(term_rows: usize, cols: usize) -> EditorLayout {
     let cols = cols.clamp(40, crate::term::MAX_COLS);
-    let term_rows = term_rows.clamp(8, crate::term::MAX_ROWS);
+    let rows = term_rows.clamp(12, crate::term::MAX_ROWS);
+    let inner_w = cols - 2;
+    let left_w = left_cols(inner_w);
+    let right_w = inner_w.saturating_sub(left_w + 1).max(12);
+    let frame_h = rows - 2; // key bar below the frame
+    let rule_y = frame_h - 3;
+    let status_y = frame_h - 2;
+    let file_h = rule_y.saturating_sub(2).max(1);
+    let composer_y = rule_y - 1;
+    let chat_h = composer_y.saturating_sub(3).max(1);
+    EditorLayout {
+        rows,
+        cols,
+        inner_w,
+        left_w,
+        right_w,
+        div_x: 1 + left_w,
+        rule_y,
+        status_y,
+        file_h,
+        chat_h,
+        composer_y,
+    }
+}
+
+/// Pure frame for a `term_rows`×`cols` terminal.
+fn render(state: &EditorState, term_rows: usize, cols: usize) -> Canvas {
+    let lay = editor_layout(term_rows, cols);
     let pal = chrome::palette();
     let border = pal.border;
     let title_st = pal.title;
     let dim = pal.dim;
     let text = pal.text;
     let accent = pal.accent;
-    let rev = if ui::color_enabled() {
-        "\x1b[7m"
-    } else {
-        ""
-    };
+    let sel = pal.selection();
+    let rev = if ui::color_enabled() { "\x1b[7m" } else { "" };
     let reset = "\x1b[0m";
 
-    // Inner width / split (inside outer frame).
-    let inner_w = cols.saturating_sub(2).max(16);
-    let left_w = left_cols(inner_w);
-    let right_w = inner_w.saturating_sub(left_w + 1).max(12);
-    let div_x = 1 + left_w; // absolute canvas x of divider
-    let right_x = div_x + 1;
-    // Body rows between top border and bottom border.
-    let body = term_rows.saturating_sub(2).max(1);
-
-    let mut canvas = Canvas::new(cols, term_rows);
-    let outer = Rect::new(0, 0, cols, term_rows);
-
+    let mut canvas = Canvas::new(lay.cols, lay.rows);
+    let frame = Rect::new(0, 0, lay.cols, lay.rows - 2);
+    let path = state.path.display().to_string();
+    let modified = if state.dirty { " ●" } else { "" };
+    let title = format!(
+        "edit ── {}{modified}",
+        chrome::breadcrumb(&path, lay.inner_w.saturating_sub(14))
+    );
     let auto = if state.auto { "on" } else { "off" };
-    let focus = match state.focus {
-        EditorFocus::File => "file",
-        EditorFocus::Chat => "chat",
-    };
-    let pending = if state.pending.is_some() {
-        " · Enter accept · ^K dismiss"
-    } else {
-        ""
-    };
-    let busy = if state.busy { " · thinking…" } else { "" };
-    let ver = {
-        let n = state.ring.len().max(1);
-        let cur = state.ring.cursor.map(|c| c + 1).unwrap_or(1);
-        format!("v{cur}/{n}")
-    };
-    let footer = format!(
-        "Esc · Tab · ^S · ^A · auto:{auto} · ^K · ^Z/^Y · {ver} · L{} C{}{}{} · {}",
-        state.buf.row + 1,
-        state.buf.col + 1,
-        pending,
-        busy,
-        if state.status.is_empty() {
-            "—"
-        } else {
-            &state.status
-        }
-    );
-    canvas.frame(outer, "edit", &footer, border, title_st);
+    canvas.frame(frame, &title, "", border, title_st);
 
-    let pane_rect = Rect::new(1, 1, inner_w, body);
-    canvas.split_col(pane_rect, div_x, border);
+    // Status rule first, then the pane divider so it joins top (┬) and rule (┴).
+    canvas.divider_h(lay.rule_y, 1, lay.inner_w, border);
+    canvas.divider_v(lay.div_x, 1, lay.rule_y - 1, border);
+    let right_x = lay.div_x + 1;
+    canvas.divider_h(lay.composer_y - 1, right_x, lay.right_w, border);
 
-    // Pane headers on first body row
-    let path = split_frame::truncate_visible(
-        &state.path.display().to_string(),
-        left_w.saturating_sub(10).max(4),
-    );
-    let left_head = format!(" editor ── {path} ");
-    let mut left_line = left_head.clone();
-    while left_line.chars().count() < left_w {
-        left_line.push('─');
-    }
-    canvas.fill_row(1, 1, left_w, &left_line, title_st);
-
+    // Pane headers: focused pane gets the selection bar (Tab is obvious).
+    let (file_head, chat_head) = match state.focus {
+        EditorFocus::File => (sel, title_st),
+        EditorFocus::Chat => (title_st, sel),
+    };
+    canvas.fill_row(1, 1, lay.left_w, " editor", file_head);
     let ctx = state.context_label();
-    let right_head = format!(" chat ── {ctx} · auto:{auto} · focus:{focus} ");
-    let mut right_line = right_head.clone();
-    while right_line.chars().count() < right_w {
-        right_line.push('─');
-    }
-    canvas.fill_row(right_x, 1, right_w, &right_line, title_st);
+    canvas.fill_row(right_x, 1, lay.right_w, &format!(" chat ── {ctx}"), chat_head);
 
-    // File body (below header; above last row reserved for nothing on left)
-    let file_h = body.saturating_sub(1).max(1);
+    // File body.
     let cursor_disp = display_row_for_cursor(&state.rows, state.buf.row + 1, state.buf.col);
-    let start = state.scroll;
-    for i in 0..file_h {
-        let y = 2 + i;
-        if y >= term_rows.saturating_sub(1) {
-            break;
-        }
-        let row_idx = start + i;
+    for i in 0..lay.file_h {
+        let row_idx = state.scroll + i;
         let line = state.rows.get(row_idx).cloned().unwrap_or_default();
         let painted = if row_idx == cursor_disp && state.focus == EditorFocus::File {
             paint_cursor_on_row(&line, state.buf.row + 1, state.buf.col, rev, reset)
         } else {
             line
         };
-        canvas.put_ansi_row(1, y, left_w, &painted, text);
+        canvas.put_ansi_row(1, 2 + i, lay.left_w, &painted, text);
     }
+    canvas.scrollbar(lay.div_x, 2, lay.file_h, state.scroll, lay.file_h, state.rows.len(), border);
 
-    // Chat body (leave last body row for composer); rule above composer
-    let chat_body = body.saturating_sub(2).max(1);
-    let composer_rule_y = 1 + chat_body + 1; // header + chat lines
-    let composer_y = composer_rule_y;
-    // Horizontal rule above composer across right pane only
-    if composer_y > 1 && composer_y < term_rows.saturating_sub(1) {
-        canvas.split_row(
-            Rect::new(right_x, 1, right_w, body),
-            composer_y.saturating_sub(1).max(2),
-            border,
-        );
-    }
-
-    let chat_lines = render_chat_lines(state, right_w.max(8));
-    let chat_max_scroll = chat_lines.len().saturating_sub(chat_body);
+    // Chat body (newest at the bottom; chat_scroll counts up from there).
+    let chat_lines = render_chat_lines(state, lay.right_w.max(8));
+    let chat_max_scroll = chat_lines.len().saturating_sub(lay.chat_h);
     let chat_start = chat_max_scroll.saturating_sub(state.chat_scroll);
-    for i in 0..chat_body {
-        let y = 2 + i;
-        let line = chat_lines
-            .get(chat_start + i)
-            .cloned()
-            .unwrap_or_default();
-        canvas.fill_row(right_x, y, right_w, &line, text);
+    for i in 0..lay.chat_h {
+        let line = chat_lines.get(chat_start + i).cloned().unwrap_or_default();
+        canvas.fill_row(right_x, 2 + i, lay.right_w, &line, text);
     }
+    canvas.scrollbar(lay.cols - 1, 2, lay.chat_h, chat_start, lay.chat_h, chat_lines.len(), border);
 
-    let prompt = if state.focus == EditorFocus::Chat {
-        format!("> {}_", state.composer)
+    let caret = if state.focus == EditorFocus::Chat { "▏" } else { "" };
+    let prompt = format!("> {}{caret}", state.composer);
+    canvas.fill_row(right_x, lay.composer_y, lay.right_w, &prompt, accent);
+
+    // MC-style status: where you are | what happened | mode switches.
+    let pct = if state.rows.is_empty() {
+        100
     } else {
-        format!("> {}", state.composer)
+        ((cursor_disp + 1) * 100 / state.rows.len()).min(100)
     };
-    if composer_y < term_rows.saturating_sub(1) {
-        canvas.fill_row(right_x, composer_y, right_w, &prompt, accent);
-    }
+    let name = state
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mark = if state.dirty { "●" } else { " " };
+    let left = format!(" {mark} {name}  L{}:C{}  {pct}%", state.buf.row + 1, state.buf.col + 1);
+    let center = if state.busy {
+        "thinking…".to_string()
+    } else if state.pending.is_some() {
+        "proposal ready — Enter accept · ^K dismiss".to_string()
+    } else {
+        state.status.clone()
+    };
+    let ver = {
+        let n = state.ring.len().max(1);
+        let cur = state.ring.cursor.map(|c| c + 1).unwrap_or(1);
+        format!("v{cur}/{n}")
+    };
+    let right = format!("{ver}  auto:{auto} ");
+    canvas.status_line(1, lay.status_y, lay.inner_w, &left, &center, &right, dim);
 
-    canvas.flush();
+    let k_label = if state.pending.is_some() { "Dismiss" } else { "Clear chat" };
+    let send = match state.focus {
+        EditorFocus::Chat => "Send",
+        EditorFocus::File => "Save",
+    };
+    let keys = [
+        ("^S", send),
+        ("Esc", "Exit"),
+        ("^O", "Open"),
+        ("Tab", "File/Chat"),
+        ("^Z", "Undo"),
+        ("^Y", "Redo"),
+        ("^K", k_label),
+        ("^A", "Compact"),
+        ("^G", "Help"),
+        ("PgDn", "Page"),
+    ];
+    canvas.key_bar(0, lay.rows - 2, lay.cols, &keys, sel, dim);
+
+    if state.help {
+        let lines = [
+            "Tab              switch file ↔ chat",
+            "^S               save (file) / send (chat)",
+            "^O               open another file (picker)",
+            "^Z  ^Y           undo / redo (version ring)",
+            "Enter (chat)     send, or accept a proposal",
+            "^K               dismiss proposal / clear chat",
+            "^A               compact the chat context",
+            "type `auto`      toggle auto-suggest (chat)",
+            "Esc  ^C          save and exit",
+            "",
+            "any key closes this help",
+        ];
+        canvas.overlay(frame, 52, lines.len() + 2, "help", &lines, pal.overlay_border, title_st, text);
+    }
+    canvas
 }
 
 fn paint_cursor_on_row(
@@ -1986,10 +2046,17 @@ async fn run_inner(cfg: &Config, path: &Path, owns_tty: bool) -> Result<()> {
     } else {
         None
     };
-    run_loop(cfg, path).await
+    // `^O` hands back another file; keep editing until a plain exit.
+    let mut current = path.to_path_buf();
+    while let Some(next) = run_loop(cfg, &current).await? {
+        record_open(cfg, &next);
+        current = next;
+    }
+    Ok(())
 }
 
-async fn run_loop(cfg: &Config, path: &Path) -> Result<()> {
+/// Edit `path` until exit (`None`) or `^O` picks another file (`Some`).
+async fn run_loop(cfg: &Config, path: &Path) -> Result<Option<PathBuf>> {
     let allow_persist = cfg.mode != Mode::Hallucination;
     let mut state = EditorState::open(path, allow_persist)?;
     state.relayout();
@@ -2080,6 +2147,7 @@ async fn run_loop(cfg: &Config, path: &Path) -> Result<()> {
                     pending: None,
                     status: String::new(),
                     busy: true,
+                    help: false,
                 };
                 pseudo.buf.row = snap_row;
                 EditorJobResult::Reply {
@@ -2091,8 +2159,34 @@ async fn run_loop(cfg: &Config, path: &Path) -> Result<()> {
             pending_job = Some(handle);
         }
 
-        match split_frame::poll_key(POLL) {
+        let key = split_frame::poll_key(POLL);
+        if state.help && key.is_some() {
+            state.help = false;
+            continue;
+        }
+        match key {
             None => continue,
+            Some(Key::CtrlG) | Some(Key::F(1)) => state.help = true,
+            Some(Key::CtrlO) => {
+                let _ = state.flush_save();
+                let dir = state
+                    .path
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| PathBuf::from("."));
+                match crate::edit_picker::run_in_place(dir) {
+                    Some(next) if next != state.path => match ensure_file(&next) {
+                        Ok(()) => {
+                            if let Some(h) = pending_job.take() {
+                                h.abort();
+                            }
+                            return Ok(Some(next));
+                        }
+                        Err(e) => state.status = format!("open failed: {e:#}"),
+                    },
+                    _ => state.status = "open cancelled".into(),
+                }
+            }
             Some(Key::Esc) | Some(Key::CtrlC) => {
                 if let Some(h) = pending_job.take() {
                     h.abort();
@@ -2246,7 +2340,7 @@ async fn run_loop(cfg: &Config, path: &Path) -> Result<()> {
         }
     }
 
-    Ok(())
+    Ok(None)
 }
 
 fn start_compactify(
@@ -2350,6 +2444,7 @@ async fn send_composer(
             pending: None,
             status: String::new(),
             busy: true,
+            help: false,
         };
         pseudo.buf.row = snap_row;
         EditorJobResult::Reply {
@@ -2364,6 +2459,98 @@ async fn send_composer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod snapshots {
+        use super::super::*;
+        use crate::chrome::{Avatar, Theme};
+        use crate::tui_snap::{assert_snapshot, pin};
+
+        const SAMPLE: &str = "fn main() {\n    let greeting = \"hello, shomsky\";\n    println!(\"{greeting}\");\n}\n";
+
+        fn fixture(cols: usize) -> EditorState {
+            let cols = cols.clamp(40, crate::term::MAX_COLS);
+            let left_w = left_cols(cols);
+            let buf = EditorBuffer::from_text(SAMPLE);
+            let rows = wrap_numbered_lines(&buf.to_text(), left_w);
+            let mut ring = VersionRing::default();
+            ring.push(SAMPLE);
+            EditorState {
+                path: PathBuf::from("/engram/user/projects/shomsky/src/main.rs"),
+                buf,
+                ring,
+                chat: vec![
+                    ChatTurn {
+                        user: true,
+                        text: "make the greeting louder".into(),
+                    },
+                    ChatTurn {
+                        user: false,
+                        text: "Proposed: uppercase the string on line 2.".into(),
+                    },
+                ],
+                composer: String::new(),
+                focus: EditorFocus::File,
+                auto: false,
+                allow_persist: false,
+                meta_dir: PathBuf::new(),
+                dirty: false,
+                buf_epoch: 0,
+                last_edit: Instant::now(),
+                scroll: 0,
+                wrap_cols: left_w,
+                rows,
+                chat_scroll: 0,
+                quiet_since: Instant::now(),
+                suggest_done: true,
+                pending: None,
+                status: String::new(),
+                busy: false,
+                help: false,
+            }
+        }
+
+        #[test]
+        fn snapshot_editor() {
+            let _pin = pin(Theme::Harbor, Avatar::Navi);
+            assert_snapshot("editor_80x24", &render(&fixture(80), 24, 80));
+            assert_snapshot("editor_120x40", &render(&fixture(120), 40, 120));
+            assert_snapshot("editor_small_60x14", &render(&fixture(60), 14, 60));
+
+            let mut s = fixture(120);
+            s.focus = EditorFocus::Chat;
+            s.dirty = true;
+            s.composer = "add a farewell line".into();
+            s.status = "autosaved".into();
+            assert_snapshot("editor_chat_dirty_120x40", &render(&s, 40, 120));
+
+            let mut s = fixture(80);
+            s.help = true;
+            assert_snapshot("editor_help_80x24", &render(&s, 24, 80));
+        }
+
+        #[test]
+        fn snapshot_editor_long_file_scrolled() {
+            let _pin = pin(Theme::Harbor, Avatar::Navi);
+            let mut s = fixture(80);
+            let text: String = (1..=120).map(|i| format!("line {i}\n")).collect();
+            s.buf = EditorBuffer::from_text(&text);
+            s.rows = wrap_numbered_lines(&s.buf.to_text(), s.wrap_cols);
+            s.buf.row = 60;
+            s.scroll = 50;
+            assert_snapshot("editor_scrolled_80x24", &render(&s, 24, 80));
+        }
+
+        #[test]
+        fn layout_regions_do_not_overlap() {
+            for (r, c) in [(12, 40), (24, 80), (40, 120), (100, 300)] {
+                let l = editor_layout(r, c);
+                assert!(2 + l.file_h <= l.rule_y, "{r}x{c}");
+                assert!(2 + l.chat_h < l.composer_y, "{r}x{c}");
+                assert!(l.status_y < l.rows - 3, "{r}x{c}");
+                assert_eq!(l.left_w + 1 + l.right_w, l.inner_w, "{r}x{c}");
+            }
+        }
+    }
 
     #[test]
     fn insert_backspace_newline_clamp() {

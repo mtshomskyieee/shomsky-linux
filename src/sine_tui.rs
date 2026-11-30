@@ -1026,19 +1026,19 @@ impl SineState {
         } else {
             BrandEyes::Rest
         };
-        let mut lines = render_brand_lines(chrome::active_avatar(), eyes);
-        if busy {
+        let lines = render_brand_lines(chrome::active_avatar(), eyes);
+        // Spinner lives on the pane's bottom row so the art never moves.
+        let footer = busy.then(|| {
             let label = match self.phase {
                 Phase::Planning => "planning",
                 Phase::Running => "running",
                 _ => "busy",
             };
             let elapsed = self.busy_since.map(|s| s.elapsed()).unwrap_or_default();
-            let g = spinner_glyph(elapsed);
-            lines.push(String::new());
-            lines.push(format!("[{g}] {label}…"));
-        }
+            format!("[{}] {label}…", spinner_glyph(elapsed))
+        });
         self.frame.set_slot_lines(Slot::LeftTop, lines);
+        self.frame.set_slot_footer(Slot::LeftTop, footer);
     }
 
     fn toggle_auto(&mut self) {
@@ -1529,6 +1529,20 @@ pub fn preview_avatar_lines(avatar: Avatar) -> Vec<String> {
 fn render_brand_lines(avatar: Avatar, eyes: BrandEyes) -> Vec<String> {
     match avatar {
         Avatar::Classic => render_classic_brand(eyes),
+        Avatar::Custom(i) => match chrome::custom_avatar(i) {
+            // Imported (ADR-0018): busy pose when present, else rest for both.
+            Some(c) => {
+                let src = match (&eyes, &c.busy) {
+                    (BrandEyes::Busy(_), Some(b)) => b.as_str(),
+                    _ => c.rest.as_str(),
+                };
+                let mut lines = art_lines(src);
+                apply_image_eyes(&mut lines, eyes, false);
+                lines
+            }
+            // Removed on disk since start-up: fall back to the default.
+            None => render_brand_lines(Avatar::Navi, eyes),
+        },
         Avatar::Navi => {
             let mut lines = art_lines(BRAND_NAVI);
             apply_image_eyes(&mut lines, eyes, false);
@@ -1578,7 +1592,11 @@ fn art_lines(src: &str) -> Vec<String> {
     if ui::color_enabled() {
         raw
     } else {
-        raw.into_iter().map(|l| chrome::strip_ansi(&l)).collect()
+        // Without colour, half-blocks would be a flat blob; the mono
+        // silhouette keeps eyes/mouth as holes.
+        crate::brand_art::decode(&raw)
+            .map(|art| crate::brand_art::mono(&art))
+            .unwrap_or_else(|| raw.into_iter().map(|l| chrome::strip_ansi(&l)).collect())
     }
 }
 
@@ -1593,9 +1611,13 @@ fn apply_image_eyes(lines: &mut [String], eyes: BrandEyes, busy_swapped: bool) {
             }
             let danger = chrome::palette().danger.sgr();
             let reset = "\x1b[0m";
-            for line in lines.iter_mut() {
-                let plain = chrome::strip_ansi(line);
-                *line = format!("{danger}{plain}{reset}");
+            // Silhouette (features punched out) in the danger colour.
+            let plain: Vec<String> = match crate::brand_art::decode(lines) {
+                Some(art) => crate::brand_art::mono(&art),
+                None => lines.iter().map(|l| chrome::strip_ansi(l)).collect(),
+            };
+            for (line, p) in lines.iter_mut().zip(plain) {
+                *line = format!("{danger}{p}{reset}");
             }
         }
     }
@@ -2847,6 +2869,67 @@ pub async fn run(cfg: &Config, cwd: PathBuf, initial: Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod snapshots {
+        use super::super::*;
+        use crate::chrome::{Avatar, Theme};
+        use crate::tui_snap::{assert_snapshot, pin};
+
+        /// Mirror of `SineState::refresh_chrome` + `paint_brand` with fixed text,
+        /// so the frame is deterministic (no clocks, no session IO).
+        fn frame_for(avatar: Avatar, busy: bool) -> SplitFrame {
+            let mut frame = SplitFrame::sine_layout();
+            let lines = render_brand_lines(
+                avatar,
+                if busy {
+                    BrandEyes::Busy(Duration::ZERO)
+                } else {
+                    BrandEyes::Rest
+                },
+            );
+            frame.set_slot_lines(Slot::LeftTop, lines);
+            frame.set_slot_footer(
+                Slot::LeftTop,
+                busy.then(|| format!("[{}] planning…", spinner_glyph(Duration::ZERO))),
+            );
+            frame.set_slot_lines(
+                Slot::LeftBottom,
+                vec!["agents".into(), "  #1 dev-watch ▶".into(), "files".into(), "  notes.md".into()],
+            );
+            frame.set_slot_lines(
+                Slot::RightTop,
+                vec!["plan: list the five largest files".into(), "  1. shell: du -a . | sort -rn | head -5".into()],
+            );
+            frame.set_slot_lines(
+                Slot::RightBottom,
+                vec!["you: what is eating my disk?".into(), "sine: checking the largest files now.".into()],
+            );
+            let phase = if busy { "planning" } else { "idle" };
+            frame.status = Some(format!("SINE · agent · auto:off · {phase} · ctx 312 tok"));
+            frame.footer = Some(
+                "Esc exit · ^S send · Enter newline/send/open · ^A auto:off · ^K clear · ^R files · Tab focus · ↑↓ scroll · a/e/q".into(),
+            );
+            frame
+        }
+
+        #[test]
+        fn snapshot_sine_per_avatar() {
+            for avatar in Avatar::ALL {
+                let _pin = pin(Theme::Harbor, avatar);
+                for busy in [false, true] {
+                    let frame = frame_for(avatar, busy);
+                    let pose = if busy { "busy" } else { "rest" };
+                    for (rows, cols) in [(24, 80), (40, 120)] {
+                        let (canvas, _) = frame.render(rows, cols);
+                        assert_snapshot(
+                            &format!("sine_{}_{pose}_{cols}x{rows}", avatar.name()),
+                            &canvas,
+                        );
+                    }
+                }
+            }
+        }
+    }
     use std::sync::{Mutex, OnceLock};
 
     fn env_lock() -> &'static Mutex<()> {

@@ -25,6 +25,8 @@ AI-assisted contribution rules.
 | [0014](0014-sine-assistant.md) | SINE assistant | Accepted |
 | [0015](0015-sine-brand-avatars.md) | SINE brand avatars (img2ascii) | Accepted |
 | [0016](0016-shomorchestrate.md) | shomorchestrate synchronous pipelines | Accepted |
+| [0017](0017-tui-render-seam-and-snapshots.md) | TUI render seam and snapshot testing | Accepted |
+| [0018](0018-user-avatar-import.md) | User avatar import (`shomsky-avatar`) | Accepted |
 
 How-to docs (modes, MCP usage, models, licensing inventory) stay under
 [`docs/`](../). Brand import steps: [`import-sine-image.md`](../import-sine-image.md).

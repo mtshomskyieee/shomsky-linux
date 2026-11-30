@@ -1,0 +1,61 @@
+┌ edit ── …/user/projects/shomsky ─────┐
+│ Name                       │    Size │
+│ assets/                    │     DIR ▲
+│ docs/                      │     DIR █
+│ src/                       │     DIR █
+│ Cargo.lock                 │     70K │
+│ Cargo.toml                 │    1.2K ▼
+├────────────────────────────┴─────────┤
+│ Cargo.…                    6/9   66% │
+└ type to filter ──────────────────────┘
+^G Help             ^N New file         
+^C Cancel           ^T Show dots        
+--- styles ---
+0 0-0 fg=81 bg=-
+0 1-33 fg=159 bg=- bold
+0 34-39 fg=81 bg=-
+1 0-0 fg=81 bg=-
+1 1-28 fg=159 bg=- bold
+1 29-29 fg=81 bg=-
+1 30-38 fg=159 bg=- bold
+1 39-39 fg=81 bg=-
+2 0-0 fg=81 bg=-
+2 1-28 fg=159 bg=- bold
+2 29-29 fg=81 bg=-
+2 30-38 fg=159 bg=- bold
+2 39-39 fg=81 bg=-
+3 0-0 fg=81 bg=-
+3 1-28 fg=159 bg=- bold
+3 29-29 fg=81 bg=-
+3 30-38 fg=159 bg=- bold
+3 39-39 fg=81 bg=-
+4 0-0 fg=81 bg=-
+4 1-28 fg=159 bg=- bold
+4 29-29 fg=81 bg=-
+4 30-38 fg=159 bg=- bold
+4 39-39 fg=81 bg=-
+5 0-0 fg=81 bg=-
+5 1-28 fg=252 bg=-
+5 29-29 fg=81 bg=-
+5 30-38 fg=252 bg=-
+5 39-39 fg=81 bg=-
+6 0-0 fg=81 bg=-
+6 1-28 fg=232 bg=81 bold
+6 29-29 fg=81 bg=-
+6 30-38 fg=232 bg=81 bold
+6 39-39 fg=81 bg=-
+7 0-39 fg=81 bg=-
+8 0-0 fg=81 bg=-
+8 1-38 fg=245 bg=-
+8 39-39 fg=81 bg=-
+9 0-0 fg=81 bg=-
+9 1-16 fg=81 bg=- dim
+9 17-39 fg=81 bg=-
+10 0-1 fg=232 bg=81 bold
+10 2-19 fg=245 bg=-
+10 20-21 fg=232 bg=81 bold
+10 22-39 fg=245 bg=-
+11 0-1 fg=232 bg=81 bold
+11 2-19 fg=245 bg=-
+11 20-21 fg=232 bg=81 bold
+11 22-39 fg=245 bg=-

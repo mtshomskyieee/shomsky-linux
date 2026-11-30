@@ -744,6 +744,10 @@ impl Repl {
                 };
                 crate::sine_tui::run(&self.cfg, self.cwd.clone(), initial).await;
             }
+            ":avatar" => {
+                let rest = line.trim_start_matches(":avatar").trim();
+                crate::avatar_import::meta(&self.cwd, rest);
+            }
             ":edit" => {
                 let rest = line.trim_start_matches(":edit").trim();
                 let path = if rest.is_empty() {
@@ -1711,6 +1715,7 @@ Meta-commands:
   :chat              Framed chat with the current model (ctx size, compactify, save)
   :sine [request]    SINE plan-then-approve assistant (also: bare sine)
   :edit [path]       SINE file editor + AI chat (picker if no path; also :menu → Editor)
+  :avatar [cmd]      Avatars: list | import [image] | use NAME | busy NAME [image] | rm NAME
   :web [url]         Split text browser (page left, chat right; url + chat inputs)
   :emerge            Serve this session at http://localhost:1337 (Ctrl-C returns)
   :clear             Clear conversation history (hallucination: new session file)

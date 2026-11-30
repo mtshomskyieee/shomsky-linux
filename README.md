@@ -25,6 +25,7 @@ docker run -it --rm \
   -v "$PWD/engram/user:/engram/user" \
   -v "$PWD/.hallucination_shell_history:/engram/.hallucination_shell_history" \
   -w /engram/user \
+  -e SHOMSKY_HOST_UID="$(id -u)" -e SHOMSKY_HOST_GID="$(id -g)" \
   -e SHOMSKY_MODEL=tiny \
   ghcr.io/mtshomskyieee/shomsky-linux:latest
 ```
@@ -47,6 +48,18 @@ or `[engram]`. Hallucination
 mode does not use that directory. Hallucination session JSON is
 bind-mounted to `./.hallucination_shell_history` (override with
 `SHOMSKY_HALLUC_HISTORY`).
+
+#### Host permissions
+
+`./engram/user` and `./.hallucination_shell_history` stay owned by **you** on
+the host, so you can copy files in and edit what the shell creates. This holds
+for rootless Docker and Podman (container root is your user), rootful Docker
+(the launchers pass `SHOMSKY_HOST_UID`/`SHOMSKY_HOST_GID`; add the two `-e`
+flags shown above to a bare `docker run`), and Docker Desktop. On every start
+the entrypoint returns any stray files to that owner (`containers/owner.sh`).
+Builds before 1.0.18 chowned these folders to the image's UID 1000. On rootless
+hosts that shows up as an unknown owner such as `100999`, and the next start
+of a current image repairs it.
 
 ### From this repo (Compose)
 

@@ -54,6 +54,8 @@ docker compose run --rm tests-llm
 | `cases/shell_commands.sh` | Exhaustive simple shell checks (agent/root, no LLM) |
 | `cases/shomagent_smoke.sh` | Full shomagent verb suite via `helpers/shomagent_full.sh` (stub LLM) |
 | `helpers/shomagent_full.sh` | roster, read, readwrite, write, ask, talk, watch, spawn, pause/resume/stop, persist, novelty |
+| `cases/workdir_owner.sh` | Bind-mount ownership rules for rootless Docker / Podman / rootful Docker via `helpers/workdir_owner_full.sh` (`containers/owner.sh`) |
+| `cases/avatar_smoke.sh` | `shomsky-avatar` preview/import/busy/list/remove on an embedded PNG via `helpers/avatar_full.sh` (no LLM) |
 | `cases/quickyn_smoke.sh` | quickyn yes/no exits + size warning via `helpers/quickyn_full.sh` (stub LLM) |
 | `helpers/quickyn_full.sh` | stub yes/no, large-file warning, missing file |
 | `cases/learn_smoke.sh` | Learn `,` intent → promote ~/bin → `shomsky publish` apk (stub LLM) |

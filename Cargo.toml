@@ -1,8 +1,9 @@
 [workspace]
-members = [".", "crates/engram-cmdfreq", "crates/shomagent", "crates/shomsky", "crates/quickyn", "crates/shomloop", "crates/shomorchestrate"]
-exclude = ["tools/img2ascii"]
-# Brand converter is offline-only:
+members = [".", "crates/engram-cmdfreq", "crates/shomagent", "crates/shomsky", "crates/quickyn", "crates/shomloop", "crates/shomorchestrate", "crates/shomsky-avatar"]
+exclude = ["tools/img2ascii", "tools/tuisnap"]
+# Offline dev tools (not shipped):
 #   cargo run --manifest-path tools/img2ascii/Cargo.toml -- assets/brand
+#   cargo run --manifest-path tools/tuisnap/Cargo.toml -- target/tui-snapshots /tmp/tui-png
 resolver = "2"
 
 [package]
@@ -27,6 +28,8 @@ shomloop = { path = "crates/shomloop" }
 shomorchestrate = { path = "crates/shomorchestrate" }
 shomagent = { path = "crates/shomagent" }
 shomsky = { path = "crates/shomsky" }
+# Text-art half only (no image decoder in the shell — ADR-0015/0018).
+shomsky-avatar = { path = "crates/shomsky-avatar", default-features = false }
 futures-util = "0.3"
 libc = "0.2"
 nix = { version = "0.29", features = ["term"] }

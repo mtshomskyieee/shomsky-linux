@@ -22,6 +22,10 @@ fi
 BASE_IMAGE="${SHOMSKY_IMAGE:-shomskylinux:dev}"
 
 export COMPOSE_MENU="${COMPOSE_MENU:-false}"
+# Files the shell writes into ./engram/user belong to you on the host
+# (rootful Docker needs your UID; rootless/Podman ignore it). containers/owner.sh
+export SHOMSKY_HOST_UID="${SHOMSKY_HOST_UID:-$(id -u)}"
+export SHOMSKY_HOST_GID="${SHOMSKY_HOST_GID:-$(id -g)}"
 
 image_id() {
   docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true

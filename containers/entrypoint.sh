@@ -69,12 +69,22 @@ mkdir -p "$MODELS_DIR" "$SKILLS_DIR" "$HALLUC_HIST_DIR" "$USER_DIR" \
 # Learned commands on PATH; man pages under user MANPATH.
 export PATH="$USER_DIR/bin:${PATH:-/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
 export MANPATH="$USER_DIR/share/man${MANPATH:+:$MANPATH}"
-# Named/bind mounts often appear as root:root; keep writable for the shell user.
-# A host-home bind (SHOMSKY_WORKDIR_KIND=home) keeps the host owner's files.
+# Bind mounts belong to the host user (see containers/owner.sh). The shell
+# runs as root, so it can always write; what matters is that files it creates
+# stay editable from the host under rootless Docker, Podman, and rootful
+# Docker alike. Never chown them to the image's `shomsky` UID — on rootless
+# hosts that maps to a subordinate UID and locks the user out.
+# shellcheck source=owner.sh
+. /usr/local/lib/shomsky/owner.sh
 if [ -d /engram ]; then
-  chown -R shomsky:shomsky /engram/models "$HALLUC_HIST_DIR" 2>/dev/null || true
-  if [ "${SHOMSKY_WORKDIR_KIND:-engram}" != "home" ]; then
-    chown -R shomsky:shomsky "$USER_DIR" 2>/dev/null || true
+  # The models volume is Docker-managed, not a host folder.
+  chown -R shomsky:shomsky /engram/models 2>/dev/null || true
+  HOST_OWNER="$(shomsky_mount_owner "$USER_DIR")"
+  if [ "${SHOMSKY_WORKDIR_KIND:-engram}" = "home" ]; then
+    # Your real home: only fix the history folder, never walk the home tree.
+    shomsky_adopt "$HOST_OWNER" "$HALLUC_HIST_DIR"
+  else
+    shomsky_adopt "$HOST_OWNER" "$USER_DIR" "$HALLUC_HIST_DIR"
   fi
 fi
 

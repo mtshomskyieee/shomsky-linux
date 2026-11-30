@@ -56,6 +56,7 @@ docker run -it --rm \
   -v shomsky-models:/engram/models \
   -v "$PWD/engram/user:/engram/user" \
   -w /engram/user \
+  -e SHOMSKY_HOST_UID="$(id -u)" -e SHOMSKY_HOST_GID="$(id -g)" \
   -e SHOMSKY_MODEL=tiny \
   -e ENGRAM_TOOL_STYLE=text \
   ghcr.io/mtshomskyieee/shomsky-linux:latest

@@ -58,6 +58,12 @@ pub enum Key {
     CtrlU,
     CtrlY,
     CtrlZ,
+    CtrlG,
+    CtrlN,
+    CtrlO,
+    CtrlT,
+    /// Function key F1..=F10 (SS3 `ESC O P..S` or CSI `ESC [ NN ~`).
+    F(u8),
     Char(char),
     /// Bracketed-paste payload (`\r` / `\r\n` normalized to `\n`).
     Paste(String),
@@ -81,6 +87,9 @@ pub struct Leaf {
     pub follow_bottom: bool,
     /// Soft-wrap long lines to the pane width (agent / chat).
     pub wrap: bool,
+    /// Brand art: fitted to the pane (`brand_art::fit_lines`) and centred,
+    /// never scrolled — see ADR-0015.
+    pub art: bool,
 }
 
 impl Leaf {
@@ -93,7 +102,14 @@ impl Leaf {
             scroll: 0,
             follow_bottom: true,
             wrap: false,
+            art: false,
         }
+    }
+
+    pub fn as_art(mut self) -> Self {
+        self.art = true;
+        self.follow_bottom = false;
+        self
     }
 
     pub fn with_header(mut self, header: impl Into<String>) -> Self {
@@ -437,7 +453,7 @@ impl SplitFrame {
     /// Build the SINE-shaped layout: left top/bottom + right top/bottom.
     pub fn sine_layout() -> Self {
         // No pane header — outer frame is titled "sine"; brand art fills the pane.
-        let left_top = Leaf::new("left_top");
+        let left_top = Leaf::new("left_top").as_art();
         // Roster is top-anchored (agents → loops → files); do not follow the
         // files tail the way agent/chat follow new lines.
         let mut left_bottom = Leaf::new("left_bottom").with_header("agents / loops / files");
@@ -531,6 +547,15 @@ impl SplitFrame {
     }
 
     /// Update a leaf's header title (e.g. live context meter).
+    /// Set or clear a pane's bottom line (e.g. the SINE busy spinner).
+    pub fn set_slot_footer(&mut self, slot: Slot, footer: Option<String>) {
+        if let Some(id) = self.slot_map.resolve(slot).map(str::to_string) {
+            if let Some(leaf) = self.root.find_leaf_mut(&id) {
+                leaf.footer = footer;
+            }
+        }
+    }
+
     pub fn set_leaf_header(&mut self, id: &str, header: impl Into<String>) {
         if let Some(leaf) = self.root.find_leaf_mut(id) {
             leaf.header = Some(header.into());
@@ -782,6 +807,20 @@ impl SplitFrame {
 
     pub fn draw(&self) {
         let (term_rows, term_cols) = term::term_size();
+        let (canvas, (cursor_screen_row, screen_col)) = self.render(term_rows, term_cols);
+        canvas.flush();
+        // Place hardware cursor on the composer.
+        let mut out = io::stdout().lock();
+        let _ = write!(
+            out,
+            "\x1b[?25h\x1b[{cursor_screen_row};{screen_col}H"
+        );
+        let _ = out.flush();
+    }
+
+    /// Pure frame for a `term_rows`×`term_cols` terminal, plus the 1-based
+    /// (row, col) where the hardware cursor belongs.
+    pub fn render(&self, term_rows: usize, term_cols: usize) -> (Canvas, (usize, usize)) {
         let cols = term_cols.clamp(40, term::MAX_COLS);
         let rows = term_rows.clamp(10, term::MAX_ROWS);
         let pal = chrome::palette();
@@ -855,17 +894,9 @@ impl SplitFrame {
             canvas.fill_row(1, y, inner_w, &cell, composer_style);
         }
 
-        canvas.flush();
-
-        // Place hardware cursor on the composer.
         let cursor_screen_row = composer_y0 + cursor_row.saturating_sub(scroll) + 1; // 1-based
         let screen_col = 2 + prefix_w + cursor_col; // 1-based, past left border
-        let mut out = io::stdout().lock();
-        let _ = write!(
-            out,
-            "\x1b[?25h\x1b[{cursor_screen_row};{screen_col}H"
-        );
-        let _ = out.flush();
+        (canvas, (cursor_screen_row, screen_col))
     }
 }
 
@@ -985,7 +1016,7 @@ fn paint_node_canvas(
             let left_w = left_w.clamp(8, rect.w.saturating_sub(8).max(8));
             let right_w = rect.w.saturating_sub(left_w + 1).max(1);
             let div_x = rect.x + left_w;
-            canvas.split_col(rect, div_x, border);
+            canvas.divider_v(div_x, rect.y, rect.h, border);
             paint_node_canvas(
                 canvas,
                 left,
@@ -1018,7 +1049,7 @@ fn paint_node_canvas(
             let top_h = top_h.clamp(2, rect.h.saturating_sub(2).max(2));
             let bottom_h = rect.h.saturating_sub(top_h + 1).max(1);
             let div_y = rect.y + top_h;
-            canvas.split_row(rect, div_y, border);
+            canvas.divider_h(div_y, rect.x, rect.w, border);
             paint_node_canvas(
                 canvas,
                 top,
@@ -1091,6 +1122,14 @@ fn paint_leaf_canvas(
     }
 
     let body_h = content_h.max(1);
+    if leaf.art {
+        let fitted = crate::brand_art::fit_lines(&leaf.lines, rect.w, body_h);
+        canvas.put_art(Rect::new(rect.x, content_y, rect.w, body_h), &fitted, text);
+        if let Some(footer) = &leaf.footer {
+            canvas.fill_row(rect.x, rect.y + rect.h - 1, rect.w, footer, dim);
+        }
+        return;
+    }
     let display: Vec<String> = if leaf.wrap {
         wrap_pane_lines(&leaf.lines, rect.w)
     } else {
@@ -1364,6 +1403,23 @@ fn read_bracketed_paste(stdin: &mut impl Read, prefix: &[u8]) -> Key {
     Key::Paste(normalize_paste(&text))
 }
 
+/// CSI tail (after `ESC [`) → function-key number. Handles xterm `NN~`
+/// (F1=11 … F10=21) and the Linux console `[A`..`[E` (F1..F5).
+fn csi_function_key(tail: &[u8]) -> Option<u8> {
+    if tail.len() >= 2 && tail[0] == b'[' && (b'A'..=b'E').contains(&tail[1]) {
+        return Some(tail[1] - b'A' + 1);
+    }
+    if tail.len() >= 3 && tail[2] == b'~' && tail[0].is_ascii_digit() && tail[1].is_ascii_digit() {
+        let code = (tail[0] - b'0') * 10 + (tail[1] - b'0');
+        return match code {
+            11..=15 => Some(code - 10),
+            17..=21 => Some(code - 11),
+            _ => None,
+        };
+    }
+    None
+}
+
 pub fn decode_key(first: u8, stdin: &mut impl Read) -> Key {
     match first {
         0x01 => Key::CtrlA,
@@ -1375,6 +1431,10 @@ pub fn decode_key(first: u8, stdin: &mut impl Read) -> Key {
         0x15 => Key::CtrlU,
         0x19 => Key::CtrlY,
         0x1a => Key::CtrlZ,
+        0x07 => Key::CtrlG,
+        0x0e => Key::CtrlN,
+        0x0f => Key::CtrlO,
+        0x14 => Key::CtrlT,
         b'\r' | b'\n' => Key::Enter,
         b'\t' => Key::Tab,
         0x08 | 0x7f => Key::Backspace,
@@ -1385,7 +1445,23 @@ pub fn decode_key(first: u8, stdin: &mut impl Read) -> Key {
             if n == 0 {
                 return Key::Esc;
             }
+            // SS3: F1..F4 (`ESC O P..S`) and application-mode arrows.
+            if rest[0] == b'O' && n >= 2 {
+                return match rest[1] {
+                    b'P'..=b'S' => Key::F(rest[1] - b'P' + 1),
+                    b'A' => Key::Up,
+                    b'B' => Key::Down,
+                    b'C' => Key::Right,
+                    b'D' => Key::Left,
+                    b'H' => Key::Home,
+                    b'F' => Key::End,
+                    _ => Key::Other,
+                };
+            }
             if rest[0] == b'[' {
+                if let Some(f) = csi_function_key(&rest[1..n]) {
+                    return Key::F(f);
+                }
                 // Bracketed paste start: ESC [ 200 ~
                 if n >= 5
                     && rest[1] == b'2'
@@ -1601,6 +1677,48 @@ mod tests {
         let mut body = &seq[1..];
         let key = decode_key(0x1b, &mut body);
         assert_eq!(key, Key::CtrlRight);
+    }
+
+    #[test]
+    fn function_keys_decode() {
+        let cases: &[(&[u8], u8)] = &[
+            (b"\x1bOP", 1),
+            (b"\x1bOS", 4),
+            (b"\x1b[11~", 1),
+            (b"\x1b[15~", 5),
+            (b"\x1b[17~", 6),
+            (b"\x1b[21~", 10),
+            (b"\x1b[[A", 1),
+            (b"\x1b[[E", 5),
+        ];
+        for (seq, f) in cases {
+            let mut body = &seq[1..];
+            assert_eq!(decode_key(0x1b, &mut body), Key::F(*f), "{seq:?}");
+        }
+    }
+
+    #[test]
+    fn nav_keys_still_decode_alongside_fkeys() {
+        for (seq, want) in [
+            (&b"\x1b[1~"[..], Key::Home),
+            (b"\x1b[4~", Key::End),
+            (b"\x1b[5~", Key::PageUp),
+            (b"\x1b[6~", Key::PageDown),
+            (b"\x1bOA", Key::Up),
+            (b"\x1b[D", Key::Left),
+        ] {
+            let mut body = &seq[1..];
+            assert_eq!(decode_key(0x1b, &mut body), want, "{seq:?}");
+        }
+    }
+
+    #[test]
+    fn picker_ctrl_keys_decode() {
+        let mut empty: &[u8] = &[];
+        assert_eq!(decode_key(0x07, &mut empty), Key::CtrlG);
+        assert_eq!(decode_key(0x0e, &mut empty), Key::CtrlN);
+        assert_eq!(decode_key(0x0f, &mut empty), Key::CtrlO);
+        assert_eq!(decode_key(0x14, &mut empty), Key::CtrlT);
     }
 
     #[test]

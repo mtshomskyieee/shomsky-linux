@@ -1188,14 +1188,19 @@ fn theme_items(committed_theme: Theme, committed_avatar: Avatar) -> Vec<Item> {
         detail: "Highlight previews · Space/Enter commits · Esc restores".into(),
         kind: ItemKind::InfoOnly,
     });
-    for a in Avatar::ALL {
+    for a in chrome::avatar_choices() {
         let mark = if a == committed_avatar { " ●" } else { "" };
         v.push(Item {
             label: format!("  {}{mark}", a.label()),
-            detail: a.detail().into(),
+            detail: a.detail(),
             kind: ItemKind::SetAvatar(a),
         });
     }
+    v.push(Item {
+        label: "  + import avatar…".into(),
+        detail: "Turn a PNG/JPEG into an avatar (cutout or card preview) · shomsky-avatar".into(),
+        kind: ItemKind::RunMeta(":avatar import"),
+    });
     v
 }
 
@@ -1625,6 +1630,11 @@ fn event_loop(state: &mut MenuState) -> MenuAction {
 
 fn draw(state: &MenuState) {
     let (rows, cols) = term::term_size();
+    render(state, rows, cols).flush();
+}
+
+/// Pure frame for a `rows`×`cols` terminal.
+fn render(state: &MenuState, rows: usize, cols: usize) -> Canvas {
     let cols = cols.clamp(40, term::MAX_COLS);
     let rows = rows.clamp(12, term::MAX_ROWS);
     let pal = chrome::palette();
@@ -1663,17 +1673,14 @@ fn draw(state: &MenuState) {
     } else {
         None
     };
-    let list_rect = Rect::new(inner.x, inner.y, inner.w, list_h + 1); // include detail rule row
-    canvas.split_col(list_rect, div_x, border);
-    if let Some(px) = preview_div_x {
-        canvas.split_col(list_rect, px, border);
-    }
+    // Rule first, then columns: dividers merge into the frame (┬) and the
+    // detail rule (┴) instead of leaving free-floating junctions.
     let detail_rule_y = inner.y + list_h;
-    canvas.split_row(
-        Rect::new(inner.x, inner.y, inner.w, list_h + 1),
-        detail_rule_y,
-        border,
-    );
+    canvas.divider_h(detail_rule_y, inner.x, inner.w, border);
+    canvas.divider_v(div_x, inner.y, list_h, border);
+    if let Some(px) = preview_div_x {
+        canvas.divider_v(px, inner.y, list_h, border);
+    }
 
     let items = state.items();
     let item_w = mid_w.max(8);
@@ -1727,13 +1734,9 @@ fn draw(state: &MenuState) {
         let art = crate::sine_tui::preview_avatar_lines(avatar);
         let head = format!(" {}", avatar.label());
         canvas.fill_row(preview_x, inner.y, preview_w, &head, title_st);
-        for (i, line) in art.iter().enumerate() {
-            let y = inner.y + 1 + i;
-            if y >= detail_rule_y {
-                break;
-            }
-            canvas.put_ansi_row(preview_x, y, preview_w, line, text);
-        }
+        let art_h = detail_rule_y.saturating_sub(inner.y + 1);
+        let fitted = crate::brand_art::fit_lines(&art, preview_w, art_h);
+        canvas.put_art(Rect::new(preview_x, inner.y + 1, preview_w, art_h), &fitted, text);
     }
 
     let detail = menu_detail(state, &items);
@@ -1757,7 +1760,7 @@ fn draw(state: &MenuState) {
         );
     }
 
-    canvas.flush();
+    canvas
 }
 
 /// Avatar shown in the Theme preview pane for the highlighted row.
@@ -1879,6 +1882,49 @@ fn read_key() -> Key {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod snapshots {
+        use super::super::*;
+        use super::ctx;
+        use crate::chrome::{Avatar, Theme};
+        use crate::tui_snap::{assert_snapshot, pin};
+
+        #[test]
+        fn snapshot_menu_home() {
+            let _pin = pin(Theme::Harbor, Avatar::Navi);
+            let s = MenuState::new(&ctx());
+            assert_snapshot("menu_home_80x24", &render(&s, 24, 80));
+            assert_snapshot("menu_home_120x40", &render(&s, 40, 120));
+        }
+
+        #[test]
+        fn snapshot_menu_theme_with_import() {
+            let _pin = pin(Theme::Harbor, Avatar::Navi);
+            chrome::set_custom_avatars(vec![chrome::CustomAvatar {
+                name: "my-mana".into(),
+                rest: include_str!("../assets/brand/mana-rest.txt").into(),
+                busy: None,
+            }]);
+            let mut s = MenuState::new(&ctx());
+            s.category_idx = Category::Theme.index();
+            let idx = s
+                .items()
+                .iter()
+                .position(|i| matches!(i.kind, ItemKind::SetAvatar(Avatar::Custom(0))))
+                .expect("imported avatar listed");
+            s.item_idx = idx;
+            assert_snapshot("menu_theme_import_120x40", &render(&s, 40, 120));
+            chrome::set_custom_avatars(Vec::new());
+        }
+
+        #[test]
+        fn snapshot_menu_theme_preview() {
+            let _pin = pin(Theme::Harbor, Avatar::Navi);
+            let mut s = MenuState::new(&ctx());
+            s.category_idx = Category::Theme.index();
+            assert_snapshot("menu_theme_120x40", &render(&s, 40, 120));
+        }
+    }
 
     fn ctx() -> MenuContext {
         MenuContext {

@@ -55,7 +55,7 @@ or `files clear` / `refresh files` and press Enter / Ctrl-S.
 ## Editor
 
 Full-screen overlay (left = numbered editable file, right = AI conversation).
-Open with **`:edit [path]`** from the shell (no path → cwd picker with **New file**),
+Open with **`:edit [path]`** from the shell (no path → the file picker below),
 **`:menu` → Editor** (recent paths + clear history), or **e** from the SINE files
 list / viewer. Missing paths are created empty. Opens record under
 `/engram/user/.edit_history.json` (skipped in hallucination). Esc autosaves and
@@ -65,9 +65,17 @@ pending suggestion, and the file slice attached on the next model call, against
 `ENGRAM_CONTEXT_TOKENS`. **Ctrl-K** / compactify drop that meter the same way
 they shrink the transcript.
 
+The frame carries information: the title shows the path (● when unsaved),
+the focused pane's header is highlighted, a status line shows
+`L:C`, % through the file, the version, and auto state, scrollbars sit on the
+dividers, and a pico-style two-row key bar lists the shortcuts for the current
+focus.
+
 | Control | Action |
 |---------|--------|
 | Tab | Focus file ↔ chat composer |
+| Ctrl-O | Open another file (picker; saves first) |
+| Ctrl-G / F1 | Help overlay (any key closes) |
 | Typing / arrows / PgUp/PgDn | Edit or move in the focused side |
 | Ctrl-S / Enter (composer has text) | Send to the model |
 | Ctrl-A | **Compactify** the editor chat into one summary turn (also: type `compact`) |
@@ -76,6 +84,27 @@ they shrink the transcript.
 | Enter (empty composer, pending suggestion) | Accept proposed edits |
 | Ctrl-K | Dismiss pending suggestion, otherwise **clear** the editor chat context (file kept) |
 | type `clear` | Same as Ctrl-K clear |
+
+### File picker
+
+Bare `:edit` (and Ctrl-O in the editor) opens a Midnight Commander-style
+panel with Name / Size / Modified columns. Narrow terminals drop Modified,
+then Size, then the Recent strip. Below the list are a mini-status line
+(name, bytes, permissions, position %), up to nine recent files, and the
+key bar.
+
+| Control | Action |
+|---------|--------|
+| ↑↓ PgUp PgDn Home End | Move |
+| Enter | Open file / enter directory |
+| → / ← (or Backspace on an empty filter) | Enter directory / parent (reselects where you came from) |
+| type | Filter this directory (matches highlighted) |
+| Esc | Clear the filter, then quit |
+| Ctrl-N | New file here (inline name prompt) |
+| Ctrl-T | Show / hide dotfiles |
+| Ctrl-R / Tab | Focus the Recent strip (←→ Enter, or 1–9 to open directly) |
+| Ctrl-G / F1 | Help |
+| Ctrl-C / F10 | Cancel |
 
 **Non-auto (default):** the model runs only after you send. Line edits in its
 JSON reply apply immediately and autosave.

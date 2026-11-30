@@ -39,6 +39,7 @@ const META_COMMANDS: &[&str] = &[
     ":chat",
     ":sine",
     ":edit",
+    ":avatar",
     ":web",
     ":emerge",
 ];
