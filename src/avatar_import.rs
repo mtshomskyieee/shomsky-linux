@@ -230,6 +230,39 @@ fn run_cli(args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// Create a fresh, private temp directory with an unpredictable name.
+/// `create_dir` (not `_all`) fails if the path already exists, so a planted
+/// directory or symlink is never reused.
+fn unique_temp_dir(prefix: &str) -> Result<PathBuf, String> {
+    use std::hash::{BuildHasher, Hasher};
+    let base = std::env::temp_dir();
+    for _ in 0..16 {
+        // RandomState is seeded from the OS per process; mix in time + pid.
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+        );
+        h.write_u32(std::process::id());
+        let dir = base.join(format!("{prefix}-{:016x}", h.finish()));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+                }
+                return Ok(dir);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("temp dir: {e}")),
+        }
+    }
+    Err("temp dir: could not create a unique directory".into())
+}
+
 fn read_lines(p: &Path) -> Vec<String> {
     std::fs::read_to_string(p)
         .map(|t| t.lines().map(str::to_string).collect())
@@ -288,8 +321,15 @@ pub fn run_import(cwd: &Path, path: Option<PathBuf>) -> Result<Option<String>, S
     };
     let src = if src.is_absolute() { src } else { cwd.join(src) };
     busy_frame(&format!("converting {} …", src.display()));
-    let tmp = std::env::temp_dir().join(format!("shomsky-avatar-preview-{}", std::process::id()));
-    let json = run_cli(&["preview", &src.to_string_lossy(), "--out", &tmp.to_string_lossy()])?;
+    let tmp = unique_temp_dir("shomsky-avatar-preview")?;
+    let json = run_cli(&["preview", &src.to_string_lossy(), "--out", &tmp.to_string_lossy()]);
+    let json = match json {
+        Ok(j) => j,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err(e);
+        }
+    };
     let preview: Preview = serde_json::from_str(&json).map_err(|e| format!("bad preview output: {e}"))?;
     let mut state = ImportState::new(
         src.clone(),
@@ -485,6 +525,21 @@ mod tests {
     fn low_confidence_recommends_card() {
         let s = fixture("low", "card");
         assert_eq!(s.choice, Choice::Card);
+    }
+
+    #[test]
+    fn temp_dirs_are_unique_private_and_fresh() {
+        let a = unique_temp_dir("shomsky-test").unwrap();
+        let b = unique_temp_dir("shomsky-test").unwrap();
+        assert_ne!(a, b);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&a).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+        }
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
     }
 
     #[test]

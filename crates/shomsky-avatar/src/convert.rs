@@ -90,10 +90,37 @@ pub struct Work {
     pub has_alpha: bool,
 }
 
+/// Largest accepted source side in pixels. Avatars are 48×44 px, so this is
+/// generous; it exists so a hostile file cannot claim enormous dimensions.
+pub const MAX_SIDE: u32 = 8192;
+/// Cap on decoder allocations (the library default is 512 MiB).
+pub const MAX_ALLOC: u64 = 256 * 1024 * 1024;
+
+fn limits() -> image::Limits {
+    let mut l = image::Limits::default();
+    l.max_image_width = Some(MAX_SIDE);
+    l.max_image_height = Some(MAX_SIDE);
+    l.max_alloc = Some(MAX_ALLOC);
+    l
+}
+
+/// Decode an untrusted PNG/JPEG under explicit size limits.
 pub fn load(path: &Path, opts: &MaskOpts) -> Result<Work, String> {
-    let img = image::open(path)
+    let err = |e: image::ImageError| match e {
+        image::ImageError::Limits(_) => format!(
+            "{}: image too large (max {MAX_SIDE}×{MAX_SIDE} px, {} MiB decoded)",
+            path.display(),
+            MAX_ALLOC / (1024 * 1024)
+        ),
+        e => format!("{}: {e}", path.display()),
+    };
+    let mut reader = image::ImageReader::open(path)
         .map_err(|e| format!("{}: {e}", path.display()))?
-        .to_rgba8();
+        .with_guessed_format()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    reader.limits(limits());
+    // into_rgba8 reuses the buffer when the source already is RGBA.
+    let img = reader.decode().map_err(err)?.into_rgba8();
     Ok(from_image(&img, opts))
 }
 
@@ -808,6 +835,26 @@ mod tests {
         let art = render_card(&work, 24, 11);
         assert!(art.px.iter().all(Option::is_some));
         assert_eq!(art.cells(), (24, 11));
+    }
+
+    #[test]
+    fn oversized_images_are_refused_with_a_clear_error() {
+        let dir = std::env::temp_dir().join(format!("avatar-limits-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 1 px tall but wider than MAX_SIDE: tiny file, huge claimed width.
+        let wide = dir.join("wide.png");
+        RgbaImage::new(MAX_SIDE + 1, 1).save(&wide).unwrap();
+        let e = load(&wide, &MaskOpts::default()).err().expect("refused");
+        assert!(e.contains("image too large"), "{e}");
+        // Within limits still loads.
+        let ok = dir.join("ok.png");
+        synthetic().save(&ok).unwrap();
+        assert!(load(&ok, &MaskOpts::default()).is_ok());
+        // Not an image at all.
+        let junk = dir.join("junk.png");
+        std::fs::write(&junk, b"not a png").unwrap();
+        assert!(load(&junk, &MaskOpts::default()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
