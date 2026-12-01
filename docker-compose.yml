@@ -40,6 +40,10 @@ services:
       NO_COLOR: ${NO_COLOR:-}
       MISTRALRS_LOG_TO_TTY: ${MISTRALRS_LOG_TO_TTY:-0}
       SHOMSKY_WORKDIR_KIND: ${SHOMSKY_WORKDIR_KIND:-engram}
+      # Host user that owns ./engram/user (rootful Docker; ignored when
+      # rootless). Launchers export these — see containers/owner.sh.
+      SHOMSKY_HOST_UID: ${SHOMSKY_HOST_UID:-}
+      SHOMSKY_HOST_GID: ${SHOMSKY_HOST_GID:-}
       HF_TOKEN: ${HF_TOKEN:-}
       HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
     working_dir: /engram/user

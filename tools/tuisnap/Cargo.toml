@@ -1,0 +1,18 @@
+[package]
+name = "tuisnap"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Render engram-shell TUI snapshots (.ansi) to PNG for visual review"
+
+# Standalone tool — not a workspace member (see root Cargo.toml exclude).
+[workspace]
+
+[[bin]]
+name = "tuisnap"
+path = "src/main.rs"
+
+[dependencies]
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["png"] }

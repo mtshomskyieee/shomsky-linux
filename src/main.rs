@@ -1,3 +1,5 @@
+mod avatar_import;
+mod brand_art;
 mod chat_tui;
 mod chrome;
 mod completer;
@@ -23,6 +25,8 @@ mod spinner;
 mod split_frame;
 mod term;
 mod tools;
+#[cfg(test)]
+mod tui_snap;
 mod ui;
 mod web_history;
 mod web_tui;

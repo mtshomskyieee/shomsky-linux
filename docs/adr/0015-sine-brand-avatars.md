@@ -36,19 +36,46 @@ How-to: [import-sine-image.md](../import-sine-image.md).
    error eyes. Navi may start as a single pose; rest+busy pairs are the
    preferred shape (coffee / laptop / mana / leaf).
 
-4. **Conversion knobs per job.** Neon / line art on dark → BrightInk + optional
-   dilate. Cream subjects on cream studio floors → FloodEllipse subject mask +
-   DarkInk + ink floor so the silhouette is not knocked out with the
-   background. Cell aspect is corrected by stretching width before resize.
+4. **Half-block pixel art.** *(Amended 2026-11-30.)* Each cell carries two
+   square pixels: `▀` with the top pixel as fg and the bottom as bg (`▄` or
+   space when one half is transparent). A 48×22-cell avatar is therefore a
+   48×44 image.
+   - img2ascii segments the subject with an edge-barrier flood from the
+     border. Per-job "core" ellipses/rings pin subjects that share the
+     backdrop's colour, and an ROI box handles busy poses shot in a scene.
+   - Rest and busy share one crop box, so pose swaps never jump.
+   - Pixels are area-averaged in linear light, then quantized to xterm
+     16–255 in OKLab.
+   - The earlier note that "cell aspect is corrected by stretching width"
+     was wrong: the stretch was discarded by the fixed-size resize. Half-block
+     pixels are square, so no stretch is needed.
 
-5. **Extension path.** New avatar or new pose = new source file(s) + `Job` in
+5. **Measured fidelity.** `img2ascii --compare [--old DIR]` decodes the
+   shipped `.txt` and scores it against the source mask. It reports
+   silhouette IoU, mean ΔE (OKLab×100), and luminance SSIM, and writes
+   side-by-side PNGs (source | render | ΔE heat | old). Art changes land with
+   the before/after table in [import-sine-image.md](../import-sine-image.md).
+
+6. **Runtime fit.** The shell never wraps, scrolls, or left-crops brand art.
+   `src/brand_art.rs` decodes the half-block art and does three things:
+   - area-scales it down to fit the pane, with no upscaling;
+   - centres it with `Canvas::put_art`;
+   - derives a mono silhouette for NO_COLOR or dumb terminals and for the
+     error retint. Dark features become holes, so faces survive.
+   The busy spinner sits on the pane's footer row instead of being appended
+   to the art. One asset per pose; no size variants are shipped.
+
+7. **Extension path.** New avatar or new pose = new source file(s) + `Job` in
    img2ascii + regenerate `.txt` + `Avatar` / `render_brand_lines` wiring.
    Steps: [import-sine-image.md](../import-sine-image.md).
 
 ## Consequences
 
-- Regenerating art does not require changing shell logic unless cols/rows grow
-  past the Theme preview budget (~48 cols) or a new `Avatar` variant is added.
+- Regenerating art does not require changing shell logic unless a new
+  `Avatar` variant is added. Art larger than a pane is scaled at runtime, but
+  ≤48×22 cells keeps the Theme preview at native resolution.
+- TUI snapshots ([ADR-0017](0017-tui-render-seam-and-snapshots.md)) cover
+  every avatar × pose at 80×24 and 120×40.
 - Source images should be committed with the `.txt` outputs so CI and
   contributors can re-run img2ascii without hunting assets.
 - A PR that adds an avatar updates this ADR’s avatar list (or points at the

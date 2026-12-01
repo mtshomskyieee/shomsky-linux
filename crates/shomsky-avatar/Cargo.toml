@@ -1,0 +1,27 @@
+[package]
+name = "shomsky-avatar"
+version = "0.1.0"
+edition = "2021"
+description = "Image → half-block terminal avatars for Shomsky Linux (presets + user imports)"
+license = "MIT"
+rust-version = "1.74"
+
+[lib]
+name = "shomsky_avatar"
+path = "src/lib.rs"
+
+[[bin]]
+name = "shomsky-avatar"
+path = "src/bin/shomsky-avatar.rs"
+required-features = ["convert"]
+
+[features]
+# `convert` pulls in image decoding (PNG/JPEG). engram-shell depends on the
+# crate with default-features = false: it only decodes/fits shipped text art.
+default = ["convert"]
+convert = ["dep:image", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }

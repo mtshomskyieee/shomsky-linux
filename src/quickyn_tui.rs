@@ -90,6 +90,39 @@ pub enum Focus {
 pub struct BrowserEntry {
     pub name: String,
     pub is_dir: bool,
+    /// Size / mtime / mode for column views (`:edit` picker); `None` for `..`.
+    pub meta: Option<EntryMeta>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EntryMeta {
+    pub size: u64,
+    /// Seconds since the Unix epoch.
+    pub mtime: i64,
+    /// Unix permission bits (`0o644`, …).
+    pub mode: u32,
+    pub symlink: bool,
+}
+
+impl EntryMeta {
+    fn from_dir_entry(ent: &std::fs::DirEntry) -> Option<Self> {
+        use std::os::unix::fs::PermissionsExt;
+        let link = ent.file_type().map(|t| t.is_symlink()).unwrap_or(false);
+        // Follow symlinks for size/mode so a link to a file reads like a file.
+        let md = std::fs::metadata(ent.path()).or_else(|_| ent.metadata()).ok()?;
+        let mtime = md
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        Some(Self {
+            size: md.len(),
+            mtime,
+            mode: md.permissions().mode() & 0o7777,
+            symlink: link,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +131,8 @@ pub struct FileBrowser {
     pub entries: Vec<BrowserEntry>,
     pub filter: String,
     pub selected: usize,
+    /// Show dotfiles (off for `:quickyn`; `^T` toggles in the `:edit` picker).
+    pub show_hidden: bool,
 }
 
 impl FileBrowser {
@@ -107,6 +142,7 @@ impl FileBrowser {
             entries: Vec::new(),
             filter: String::new(),
             selected: 0,
+            show_hidden: false,
         };
         b.reload();
         b
@@ -119,14 +155,17 @@ impl FileBrowser {
         if let Ok(rd) = std::fs::read_dir(&self.dir) {
             for ent in rd.flatten() {
                 let name = ent.file_name().to_string_lossy().into_owned();
-                if name.starts_with('.') {
+                if name.starts_with('.') && !self.show_hidden {
                     continue;
                 }
                 if !filter_l.is_empty() && !name.to_ascii_lowercase().contains(&filter_l) {
                     continue;
                 }
-                let is_dir = ent.file_type().map(|t| t.is_dir()).unwrap_or(false);
-                let e = BrowserEntry { name, is_dir };
+                let meta = EntryMeta::from_dir_entry(&ent);
+                let is_dir = std::fs::metadata(ent.path())
+                    .map(|m| m.is_dir())
+                    .unwrap_or_else(|_| ent.file_type().map(|t| t.is_dir()).unwrap_or(false));
+                let e = BrowserEntry { name, is_dir, meta };
                 if is_dir {
                     dirs.push(e);
                 } else {
@@ -140,6 +179,7 @@ impl FileBrowser {
         self.entries.push(BrowserEntry {
             name: "..".into(),
             is_dir: true,
+            meta: None,
         });
         self.entries.extend(dirs);
         self.entries.extend(files);

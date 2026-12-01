@@ -24,6 +24,9 @@ Operational detail: [tests/README.md](../../tests/README.md),
 - Two workflows:
   - **`ci`** — on push/PR to `main`: build image (`./scripts/build.sh`), run
     `docker compose run --rm tests` (non-LLM shell suite).
+  - The `ci` workflow also runs `cargo test --workspace` (unit tests + TUI
+    golden snapshots) without Docker; see
+    [ADR-0017](0017-tui-render-seam-and-snapshots.md).
   - **`release`** — on tag `v*`: build and push to GHCR
     (`ghcr.io/mtshomskyieee/shomsky-linux` with semver + `latest` when appropriate).
 

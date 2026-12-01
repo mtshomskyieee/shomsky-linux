@@ -24,3 +24,9 @@ containers/prebuilt/
 
 # Standalone img2ascii build tree (outside workspace).
 tools/img2ascii/target/
+tools/tuisnap/target/
+
+# Local AI tool config
+.claude/
+.cursor/
+.codex/

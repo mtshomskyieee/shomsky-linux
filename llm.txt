@@ -32,6 +32,7 @@ Start from a published image (no local compile):
       -v "$PWD/engram/user:/engram/user" \
       -v "$PWD/.hallucination_shell_history:/engram/.hallucination_shell_history" \
       -w /engram/user \
+  -e SHOMSKY_HOST_UID="$(id -u)" -e SHOMSKY_HOST_GID="$(id -g)" \
       -e SHOMSKY_MODEL=tiny \
       ghcr.io/mtshomskyieee/shomsky-linux:latest
 
@@ -515,6 +516,10 @@ Interactive TUI, not for a script:
                        Saves saved_chat_<YYYYMMDDTHHMMSSZ>.md in the cwd
                        (skipped in hallucination mode).
                        Without a TTY: "chat: interactive only".
+    :avatar import     Import a PNG/JPEG as the SINE avatar: picker, then
+                       cutout vs card preview, then name. Also :menu → Theme.
+                       From a script: shomsky-avatar import <img> --name N.
+                       :avatar list | use N | busy N [img] | rm N work too.
     :web [url]         Text browser. chat> click N, click <text>,
                        type <label> -- <text>. Ctrl-L clears chat context.
                        Without a TTY: "web: interactive only".

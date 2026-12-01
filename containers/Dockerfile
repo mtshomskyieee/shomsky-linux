@@ -93,7 +93,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && cp target/release/quickyn /out/quickyn \
  && cp target/release/shomloop /out/shomloop \
  && cp target/release/shomorchestrate /out/shomorchestrate \
- && strip /out/engram-shell /out/engram-cmdfreq /out/shomagent /out/shomagentd /out/shomsky /out/quickyn /out/shomloop /out/shomorchestrate
+ && strip /out/engram-shell /out/engram-cmdfreq /out/shomagent /out/shomagentd /out/shomsky /out/quickyn /out/shomloop /out/shomorchestrate \
+ # Separate invocation: feature unification must not link the image decoder
+ # into engram-shell (ADR-0018).
+ && cargo build --release -p shomsky-avatar \
+ && cp target/release/shomsky-avatar /out/shomsky-avatar \
+ && strip /out/shomsky-avatar
 
 # ---------------------------------------------------------------------------
 # Runtime
@@ -134,8 +139,10 @@ COPY --from=workspace /out/shomsky /usr/local/bin/shomsky
 COPY --from=workspace /out/quickyn /usr/local/bin/quickyn
 COPY --from=workspace /out/shomloop /usr/local/bin/shomloop
 COPY --from=workspace /out/shomorchestrate /usr/local/bin/shomorchestrate
+COPY --from=workspace /out/shomsky-avatar /usr/local/bin/shomsky-avatar
 COPY --from=mistral /out/mistralrs /usr/local/bin/mistralrs
 COPY containers/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY containers/owner.sh /usr/local/lib/shomsky/owner.sh
 COPY containers/shomsky-tests.sh /usr/local/bin/shomsky-tests
 
 RUN chmod 755 /usr/local/bin/engram-shell \
@@ -146,6 +153,7 @@ RUN chmod 755 /usr/local/bin/engram-shell \
               /usr/local/bin/quickyn \
               /usr/local/bin/shomloop \
               /usr/local/bin/shomorchestrate \
+              /usr/local/bin/shomsky-avatar \
               /usr/local/bin/mistralrs \
               /usr/local/bin/entrypoint.sh \
               /usr/local/bin/shomsky-tests \

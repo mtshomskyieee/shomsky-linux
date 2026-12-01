@@ -26,6 +26,9 @@ must follow [ADR-0000](0000-what-is-an-adr.md) and
     + `shomsky` CLI (see [ADR-0008](0008-learn-userland-verb.md))
   - member crate **`quickyn`** (`crates/quickyn/`) — yes/no + confidence CLI
     (see [ADR-0009](0009-quickyn-yes-no.md))
+  - member crate **`shomsky-avatar`** (`crates/shomsky-avatar/`) — avatar
+    text art + `shomsky-avatar` importer; the shell links only its image-free
+    half (see [ADR-0018](0018-user-avatar-import.md))
   - member crate **`shomloop`** (`crates/shomloop/`) — scheduled commands and
     crontab restore (see [ADR-0013](0013-shomloop.md))
 - Prefer MIT / Apache-2.0 dependencies consistent with the distro stack.
@@ -68,6 +71,9 @@ Release builds optimize for **size** (LTO, `codegen-units = 1`, strip,
 ### Testing style
 
 - Unit tests co-located with modules (`#[cfg(test)]`) where they clarify logic.
+- TUI screens render through a pure `render(state, rows, cols) -> Canvas`
+  seam with golden snapshots under `tests/snapshots/tui/` (see
+  [ADR-0017](0017-tui-render-seam-and-snapshots.md)).
 - Regression and golden paths live in the bash harness under `tests/` (see
   [ADR-0005](0005-ci-integration-steering.md)). Do not replace that suite with
   a parallel incompatible harness without a superseding ADR.

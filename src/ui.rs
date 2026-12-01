@@ -52,10 +52,26 @@ pub fn splash_enabled() -> bool {
 }
 
 pub fn color_enabled() -> bool {
+    #[cfg(test)]
+    if let Some(forced) = FORCE_COLOR.with(|f| f.get()) {
+        return forced;
+    }
     if no_color() {
         return false;
     }
     io::stdout().is_terminal() && term_ok()
+}
+
+#[cfg(test)]
+thread_local! {
+    static FORCE_COLOR: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Test-only: pin [`color_enabled`] for this thread (`None` = detect as usual).
+/// Snapshot tests use this so styled output does not depend on stdout being a TTY.
+#[cfg(test)]
+pub(crate) fn force_color(v: Option<bool>) {
+    FORCE_COLOR.with(|f| f.set(v));
 }
 
 fn no_color() -> bool {

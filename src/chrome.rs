@@ -237,7 +237,7 @@ impl Theme {
 }
 
 /// ANSI style fragments for one theme. Empty strings when color is off.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Style {
     fg: Option<ColorSpec>,
     bg: Option<ColorSpec>,
@@ -246,7 +246,7 @@ pub struct Style {
     reverse: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ColorSpec {
     Ansi(u8),
     C256(u8),
@@ -328,6 +328,29 @@ impl Style {
         format!("\x1b[{}m", parts.join(";"))
     }
 
+    /// Stable, color-gate-independent description for [`Canvas::to_styled`].
+    #[cfg(test)]
+    pub fn describe(self) -> String {
+        fn spec(c: Option<ColorSpec>) -> String {
+            match c {
+                Some(ColorSpec::Ansi(n)) => format!("a{n}"),
+                Some(ColorSpec::C256(n)) => n.to_string(),
+                None => "-".into(),
+            }
+        }
+        let mut s = format!("fg={} bg={}", spec(self.fg), spec(self.bg));
+        if self.bold {
+            s.push_str(" bold");
+        }
+        if self.dim {
+            s.push_str(" dim");
+        }
+        if self.reverse {
+            s.push_str(" rev");
+        }
+        s
+    }
+
     /// Merge with another style: other wins for set fields.
     pub fn merge(self, other: Style) -> Style {
         Style {
@@ -365,7 +388,7 @@ impl Palette {
 // ── Active theme persistence ─────────────────────────────────────────────────
 
 /// `:sine` left-top brand art. Independent of [`Theme`] chrome colors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Avatar {
     Navi,
     Coffee,
@@ -373,9 +396,61 @@ pub enum Avatar {
     Mana,
     Leaf,
     Classic,
+    /// User import (ADR-0018): index into the registry loaded from
+    /// `$ENGRAM_USER_DIR/.avatars` by [`reload_custom_avatars`].
+    Custom(u8),
+}
+
+/// An imported avatar's art, cached in-process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomAvatar {
+    pub name: String,
+    pub rest: String,
+    pub busy: Option<String>,
+}
+
+static CUSTOM: RwLock<Vec<CustomAvatar>> = RwLock::new(Vec::new());
+
+/// Max imports listed (indices fit in `Avatar::Custom(u8)`).
+const CUSTOM_MAX: usize = 64;
+
+/// Re-read imported avatars from disk, keeping the active avatar by name.
+pub fn reload_custom_avatars() {
+    let active_name = active_avatar().name();
+    let list: Vec<CustomAvatar> = shomsky_avatar::store::list(&shomsky_avatar::store::root())
+        .into_iter()
+        .take(CUSTOM_MAX)
+        .map(|s| CustomAvatar {
+            name: s.name,
+            rest: s.rest,
+            busy: s.busy,
+        })
+        .collect();
+    set_custom_avatars(list);
+    set_active_avatar(Avatar::parse(&active_name).unwrap_or(Avatar::Navi));
+}
+
+pub fn set_custom_avatars(list: Vec<CustomAvatar>) {
+    if let Ok(mut g) = CUSTOM.write() {
+        *g = list;
+    }
+}
+
+pub fn custom_avatar(i: u8) -> Option<CustomAvatar> {
+    CUSTOM.read().ok()?.get(i as usize).cloned()
+}
+
+/// Presets first, then imports — what Theme lists.
+pub fn avatar_choices() -> Vec<Avatar> {
+    let n = CUSTOM.read().map(|g| g.len()).unwrap_or(0);
+    Avatar::ALL
+        .into_iter()
+        .chain((0..n).map(|i| Avatar::Custom(i as u8)))
+        .collect()
 }
 
 impl Avatar {
+    /// Built-in presets (ADR-0015).
     pub const ALL: [Avatar; 6] = [
         Avatar::Navi,
         Avatar::Coffee,
@@ -385,41 +460,52 @@ impl Avatar {
         Avatar::Classic,
     ];
 
-    pub fn name(self) -> &'static str {
+    /// Persisted name (`.avatar`, `ENGRAM_AVATAR`).
+    pub fn name(self) -> String {
         match self {
-            Avatar::Navi => "navi",
-            Avatar::Coffee => "coffee",
-            Avatar::Laptop => "laptop",
-            Avatar::Mana => "mana",
-            Avatar::Leaf => "leaf",
-            Avatar::Classic => "classic",
+            Avatar::Navi => "navi".into(),
+            Avatar::Coffee => "coffee".into(),
+            Avatar::Laptop => "laptop".into(),
+            Avatar::Mana => "mana".into(),
+            Avatar::Leaf => "leaf".into(),
+            Avatar::Classic => "classic".into(),
+            Avatar::Custom(i) => custom_avatar(i).map(|c| c.name).unwrap_or_else(|| "navi".into()),
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Avatar::Navi => "navi eye",
-            Avatar::Coffee => "coffee mug",
-            Avatar::Laptop => "laptop",
-            Avatar::Mana => "mana flame",
-            Avatar::Leaf => "leaf",
-            Avatar::Classic => "braille bunny",
+            Avatar::Navi => "navi eye".into(),
+            Avatar::Coffee => "coffee mug".into(),
+            Avatar::Laptop => "laptop".into(),
+            Avatar::Mana => "mana flame".into(),
+            Avatar::Leaf => "leaf".into(),
+            Avatar::Classic => "braille bunny".into(),
+            Avatar::Custom(_) => format!("{} ◆", self.name()),
         }
     }
 
-    pub fn detail(self) -> &'static str {
+    pub fn detail(self) -> String {
         match self {
-            Avatar::Navi => ":sine avatar — navi eye (img2ascii)",
-            Avatar::Coffee => ":sine avatar — coffee mug rest/busy poses",
-            Avatar::Laptop => ":sine avatar — laptop rest/busy poses",
-            Avatar::Mana => ":sine avatar — mana flame rest/busy poses",
-            Avatar::Leaf => ":sine avatar — leaf rest/busy poses",
-            Avatar::Classic => ":sine avatar — braille bunny with bouncing eyes",
+            Avatar::Navi => ":sine avatar — navi eye (img2ascii)".into(),
+            Avatar::Coffee => ":sine avatar — coffee mug rest/busy poses".into(),
+            Avatar::Laptop => ":sine avatar — laptop rest/busy poses".into(),
+            Avatar::Mana => ":sine avatar — mana flame rest/busy poses".into(),
+            Avatar::Leaf => ":sine avatar — leaf rest/busy poses".into(),
+            Avatar::Classic => ":sine avatar — braille bunny with bouncing eyes".into(),
+            Avatar::Custom(i) => {
+                let poses = match custom_avatar(i) {
+                    Some(c) if c.busy.is_some() => "rest/busy poses",
+                    _ => "one pose · add busy: :avatar busy NAME",
+                };
+                format!(":sine avatar — imported ({poses}) · remove: :avatar rm {}", self.name())
+            }
         }
     }
 
     pub fn parse(s: &str) -> Option<Avatar> {
-        match s.trim().to_ascii_lowercase().as_str() {
+        let s = s.trim().to_ascii_lowercase();
+        let preset = match s.as_str() {
             "navi" | "harbor" => Some(Avatar::Navi), // harbor was the old bundled name
             "coffee" => Some(Avatar::Coffee),
             "laptop" => Some(Avatar::Laptop),
@@ -427,7 +513,13 @@ impl Avatar {
             "leaf" => Some(Avatar::Leaf),
             "classic" | "bunny" => Some(Avatar::Classic),
             _ => None,
-        }
+        };
+        preset.or_else(|| {
+            let g = CUSTOM.read().ok()?;
+            g.iter()
+                .position(|c| c.name == s)
+                .map(|i| Avatar::Custom(i as u8))
+        })
     }
 }
 
@@ -460,6 +552,7 @@ pub fn load_theme() -> Theme {
         let t = read_theme_file(&theme_path()).unwrap_or(Theme::Harbor);
         set_active(t);
     }
+    reload_custom_avatars();
     if let Ok(v) = std::env::var("ENGRAM_AVATAR") {
         if let Some(a) = Avatar::parse(&v) {
             set_active_avatar(a);
@@ -749,6 +842,45 @@ impl Canvas {
         }
     }
 
+    fn is_border_at(&self, x: usize, y: usize) -> bool {
+        self.idx(x, y).is_some_and(|i| self.cells[i].is_border)
+    }
+
+    /// Vertical divider in column `x` spanning rows `y0..y0+h` of a pane
+    /// *interior*. Ends that touch an existing border merge into it (`┬`/`┴`),
+    /// open ends stay a plain `│` — so nested splits join their parent frame
+    /// instead of drawing free-floating junctions.
+    pub fn divider_v(&mut self, x: usize, y0: usize, h: usize, style: Style) {
+        if h == 0 {
+            return;
+        }
+        for y in y0..y0 + h {
+            self.add_edge(x, y, N | S, style);
+        }
+        if y0 > 0 && self.is_border_at(x, y0 - 1) {
+            self.add_edge(x, y0 - 1, S, style);
+        }
+        if self.is_border_at(x, y0 + h) {
+            self.add_edge(x, y0 + h, N, style);
+        }
+    }
+
+    /// Horizontal counterpart of [`Canvas::divider_v`] (`├`/`┤` at bordered ends).
+    pub fn divider_h(&mut self, y: usize, x0: usize, w: usize, style: Style) {
+        if w == 0 {
+            return;
+        }
+        for x in x0..x0 + w {
+            self.add_edge(x, y, E | W, style);
+        }
+        if x0 > 0 && self.is_border_at(x0 - 1, y) {
+            self.add_edge(x0 - 1, y, E, style);
+        }
+        if self.is_border_at(x0 + w, y) {
+            self.add_edge(x0 + w, y, W, style);
+        }
+    }
+
     /// Horizontal split at `div_y` (absolute).
     pub fn split_row(&mut self, rect: Rect, div_y: usize, style: Style) {
         if div_y <= rect.y || div_y >= rect.y + rect.h.saturating_sub(1) {
@@ -801,6 +933,21 @@ impl Canvas {
     /// `preserve_ansi` is false). When true, emit via a side channel — for brand
     /// art we paint glyph-by-glyph with baked colors via [`Canvas::put_ansi_row`].
     pub fn put_ansi_row(&mut self, x: usize, y: usize, width: usize, text: &str, fallback: Style) {
+        self.put_ansi_row_from(x, y, width, text, fallback, 0);
+    }
+
+    /// Like [`Canvas::put_ansi_row`], but drops the first `skip` visible
+    /// glyphs (SGR still applies) — used to crop art symmetrically. SGR
+    /// sequences accumulate onto the current style, as on a terminal.
+    fn put_ansi_row_from(
+        &mut self,
+        x: usize,
+        y: usize,
+        width: usize,
+        text: &str,
+        fallback: Style,
+        mut skip: usize,
+    ) {
         let mut n = 0;
         let mut cur = fallback;
         let mut chars = text.chars().peekable();
@@ -813,7 +960,7 @@ impl Canvas {
                         for c2 in chars.by_ref() {
                             if c2.is_ascii_alphabetic() {
                                 if c2 == 'm' {
-                                    cur = parse_sgr(&code).unwrap_or(fallback);
+                                    cur = apply_sgr(cur, &code, fallback);
                                 }
                                 break;
                             }
@@ -821,6 +968,7 @@ impl Canvas {
                         }
                     }
                 }
+                Some(_) if skip > 0 => skip -= 1,
                 Some(c) => {
                     self.put_force(x + n, y, c, cur);
                     n += 1;
@@ -830,6 +978,131 @@ impl Canvas {
                     n += 1;
                 }
             }
+        }
+    }
+
+    /// Paint art (lines with baked SGR) centred in `rect`: horizontally
+    /// centred, vertically centred, and cropped symmetrically when larger.
+    /// Callers fit pixel art first (`brand_art::fit_lines`); this never wraps.
+    pub fn put_art(&mut self, rect: Rect, lines: &[String], fallback: Style) {
+        let art_w = lines.iter().map(|l| visible_len(l)).max().unwrap_or(0);
+        let art_h = lines.len();
+        let (pad_x, skip_x) = if art_w <= rect.w {
+            ((rect.w - art_w) / 2, 0)
+        } else {
+            (0, (art_w - rect.w) / 2)
+        };
+        let (pad_y, skip_y) = if art_h <= rect.h {
+            ((rect.h - art_h) / 2, 0)
+        } else {
+            (0, (art_h - rect.h) / 2)
+        };
+        for row in 0..rect.h {
+            let gy = rect.y + row;
+            for x in rect.x..rect.x + rect.w {
+                self.put_force(x, gy, ' ', fallback);
+            }
+            let Some(line) = row
+                .checked_sub(pad_y)
+                .and_then(|r| lines.get(skip_y + r))
+            else {
+                continue;
+            };
+            let w = rect.w - pad_x;
+            let visible = visible_len(line).saturating_sub(skip_x).min(w);
+            self.put_ansi_row_from(rect.x + pad_x, gy, visible, line, fallback, skip_x);
+        }
+    }
+
+    /// pico-style shortcut grid: `entries` fill two rows column-major
+    /// (`^G Help` over `^C Cancel`), key in `key_style` (reverse video), label
+    /// in `label_style`. Columns share the width evenly; when they would get
+    /// narrower than `min_col`, trailing (lowest-priority) pairs are dropped.
+    pub fn key_bar(
+        &mut self,
+        x: usize,
+        y: usize,
+        w: usize,
+        entries: &[(&str, &str)],
+        key_style: Style,
+        label_style: Style,
+    ) {
+        const MIN_COL: usize = 14;
+        for row in 0..2 {
+            for xx in x..x + w {
+                self.put_force(xx, y + row, ' ', label_style);
+            }
+        }
+        if entries.is_empty() || w == 0 {
+            return;
+        }
+        let max_cols = (w / MIN_COL).max(1);
+        let ncols = entries.len().div_ceil(2).min(max_cols);
+        let shown = &entries[..entries.len().min(ncols * 2)];
+        let col_w = w / ncols;
+        for (i, (key, label)) in shown.iter().enumerate() {
+            let (col, row) = (i / 2, i % 2);
+            let cx = x + col * col_w;
+            let key_w = key.chars().count().min(col_w);
+            self.fill_row(cx, y + row, key_w, key, key_style);
+            let rest = col_w.saturating_sub(key_w + 1);
+            if rest > 0 {
+                self.fill_row(cx + key_w + 1, y + row, rest, label, label_style);
+            }
+        }
+    }
+
+    /// One status row with left / centre / right segments (MC mini-status).
+    /// The left segment is elided first when space runs out.
+    pub fn status_line(
+        &mut self,
+        x: usize,
+        y: usize,
+        w: usize,
+        left: &str,
+        center: &str,
+        right: &str,
+        style: Style,
+    ) {
+        let rw = right.chars().count().min(w);
+        let cw = center.chars().count();
+        let room = w.saturating_sub(rw);
+        let left = elide_end(left, room.saturating_sub(if cw > 0 { cw + 2 } else { 0 }).max(room.min(8)));
+        self.fill_row(x, y, w, &left, style);
+        if cw > 0 && cw + 2 <= room.saturating_sub(left.chars().count()) {
+            let cx = x + (w.saturating_sub(cw)) / 2;
+            let cx = cx.max(x + left.chars().count() + 1);
+            self.fill_row(cx, y, cw, center, style);
+        }
+        if rw > 0 {
+            self.fill_row(x + w - rw, y, rw, right, style);
+        }
+    }
+
+    /// MC-style scrollbar painted over a vertical border segment
+    /// (`x`, rows `y..y+h`): `▲`/`▼` caps and a `█` thumb sized to the visible
+    /// fraction. Nothing is drawn when everything fits.
+    pub fn scrollbar(
+        &mut self,
+        x: usize,
+        y: usize,
+        h: usize,
+        offset: usize,
+        visible: usize,
+        total: usize,
+        style: Style,
+    ) {
+        if total <= visible || h < 3 {
+            return;
+        }
+        let track = h - 2;
+        let thumb = ((visible * track).div_ceil(total)).clamp(1, track);
+        let max_off = total - visible;
+        let pos = ((offset.min(max_off) * (track - thumb)) + max_off / 2) / max_off.max(1);
+        self.put_force(x, y, '▲', style);
+        self.put_force(x, y + h - 1, '▼', style);
+        for i in 0..thumb {
+            self.put_force(x, y + 1 + pos + i, '█', style);
         }
     }
 
@@ -868,6 +1141,25 @@ impl Canvas {
 
     /// Resolve junctions and write to stdout.
     pub fn flush(&self) {
+        let buf = self.to_ansi();
+        let mut out = io::stdout().lock();
+        let _ = out.write_all(buf.as_bytes());
+        let _ = out.flush();
+    }
+
+    fn resolved_glyph(&self, x: usize, y: usize) -> char {
+        let c = &self.cells[y * self.cols + x];
+        if c.is_border {
+            junction_glyph(c.edges)
+        } else {
+            c.glyph
+        }
+    }
+
+    /// Full-screen ANSI frame (clear, home, hide cursor, styled cells) — the
+    /// exact bytes [`Canvas::flush`] writes. Snapshot tests save this for the
+    /// PNG renderer (`tools/tuisnap`).
+    pub fn to_ansi(&self) -> String {
         let mut buf = String::with_capacity(self.rows * self.cols * 8);
         let _ = write!(buf, "\x1b[2J\x1b[H\x1b[?25l");
         let reset = "\x1b[0m";
@@ -878,24 +1170,41 @@ impl Canvas {
             }
             for x in 0..self.cols {
                 let c = &self.cells[y * self.cols + x];
-                let glyph = if c.is_border {
-                    junction_glyph(c.edges)
-                } else {
-                    c.glyph
-                };
                 let sgr = c.style.sgr();
                 if sgr != last_sgr {
                     buf.push_str(reset);
                     buf.push_str(&sgr);
                     last_sgr = sgr;
                 }
-                buf.push(glyph);
+                buf.push(self.resolved_glyph(x, y));
             }
         }
         buf.push_str(reset);
-        let mut out = io::stdout().lock();
-        let _ = out.write_all(buf.as_bytes());
-        let _ = out.flush();
+        buf
+    }
+
+    /// Deterministic text dump for golden tests: the plain grid, then one line
+    /// per run of identically-styled cells (`y x0-x1 <style>`), skipping
+    /// unstyled runs. Diffs show both glyph and color regressions.
+    #[cfg(test)]
+    pub fn to_styled(&self) -> String {
+        let mut out = self.to_plain();
+        out.push_str("\n--- styles ---\n");
+        for y in 0..self.rows {
+            let mut x = 0;
+            while x < self.cols {
+                let st = self.cells[y * self.cols + x].style;
+                let mut end = x;
+                while end + 1 < self.cols && self.cells[y * self.cols + end + 1].style == st {
+                    end += 1;
+                }
+                if st != Style::default() {
+                    let _ = writeln!(out, "{y} {x}-{end} {}", st.describe());
+                }
+                x = end + 1;
+            }
+        }
+        out
     }
 
     /// Glyph-only dump for tests (no ANSI).
@@ -929,19 +1238,29 @@ impl Canvas {
     }
 }
 
-fn parse_sgr(code: &str) -> Option<Style> {
-    if code.is_empty() || code == "0" {
-        return Some(Style::default());
+/// Apply one SGR parameter list onto `cur` (accumulating, like a terminal).
+/// `0` / empty resets to `Style::default()`; `39`/`49` restore the fallback
+/// colours so art can return to the pane's own text colour.
+fn apply_sgr(cur: Style, code: &str, fallback: Style) -> Style {
+    let mut style = cur;
+    if code.is_empty() {
+        return Style::default();
     }
-    let mut style = Style::default();
     let parts: Vec<&str> = code.split(';').collect();
     let mut i = 0;
     while i < parts.len() {
         match parts[i] {
-            "0" => style = Style::default(),
+            "0" | "" => style = Style::default(),
             "1" => style.bold = true,
             "2" => style.dim = true,
             "7" => style.reverse = true,
+            "22" => {
+                style.bold = false;
+                style.dim = false;
+            }
+            "27" => style.reverse = false,
+            "39" => style.fg = fallback.fg,
+            "49" => style.bg = fallback.bg,
             "38" if parts.get(i + 1) == Some(&"5") => {
                 if let Some(n) = parts.get(i + 2).and_then(|s| s.parse().ok()) {
                     style.fg = Some(ColorSpec::C256(n));
@@ -956,7 +1275,7 @@ fn parse_sgr(code: &str) -> Option<Style> {
             }
             p => {
                 if let Ok(n) = p.parse::<u8>() {
-                    if (30..=37).contains(&n) || (90..=97).contains(&n) || n == 39 {
+                    if (30..=37).contains(&n) || (90..=97).contains(&n) {
                         style.fg = Some(ColorSpec::Ansi(n));
                     } else if (40..=47).contains(&n) || (100..=107).contains(&n) {
                         style.bg = Some(ColorSpec::Ansi(n));
@@ -966,7 +1285,38 @@ fn parse_sgr(code: &str) -> Option<Style> {
         }
         i += 1;
     }
-    Some(style)
+    style
+}
+
+/// Truncate to `max` chars with a trailing `…`.
+pub fn elide_end(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max {
+        s.to_string()
+    } else if max == 0 {
+        String::new()
+    } else {
+        let mut out: String = s.chars().take(max - 1).collect();
+        out.push('…');
+        out
+    }
+}
+
+/// Path elided from the left so the tail stays readable: `…/shomsky/src`.
+pub fn breadcrumb(path: &str, max: usize) -> String {
+    let n = path.chars().count();
+    if n <= max {
+        return path.to_string();
+    }
+    if max <= 1 {
+        return "…".chars().take(max).collect();
+    }
+    let tail: String = path.chars().skip(n - (max - 1)).collect();
+    // Prefer cutting at a separator so components stay whole.
+    match tail.find('/') {
+        Some(i) if i > 0 && tail.len() - i > 1 => format!("…{}", &tail[i..]),
+        _ => format!("…{tail}"),
+    }
 }
 
 /// Strip SGR sequences from a string, leaving glyphs only.
@@ -1039,6 +1389,51 @@ mod tests {
 
     fn env_lock() -> &'static std::sync::Mutex<()> {
         theme_env_lock()
+    }
+
+    #[test]
+    fn breadcrumb_keeps_the_tail() {
+        assert_eq!(breadcrumb("/engram/user", 20), "/engram/user");
+        assert_eq!(breadcrumb("/engram/user/projects/shomsky/src", 16), "…/shomsky/src");
+        assert!(breadcrumb("/a/verylongcomponentname", 8).chars().count() <= 8);
+    }
+
+    #[test]
+    fn key_bar_is_column_major_and_drops_tail() {
+        let mut c = Canvas::new(28, 2);
+        c.key_bar(0, 0, 28, &[("^G", "Help"), ("^C", "Cancel"), ("^N", "New"), ("^T", "Hidden"), ("^R", "Recent")], Style::default(), Style::default());
+        let plain = c.to_plain();
+        let rows: Vec<&str> = plain.lines().collect();
+        assert!(rows[0].starts_with("^G Help") && rows[1].starts_with("^C Cancel"));
+        assert!(rows[0].contains("^N New") && !plain.contains("^R"), "{plain}");
+    }
+
+    #[test]
+    fn scrollbar_thumb_tracks_offset() {
+        let mut c = Canvas::new(1, 10);
+        c.scrollbar(0, 0, 10, 0, 10, 40, Style::default());
+        assert_eq!(c.to_plain(), "▲\n█\n█\n \n \n \n \n \n \n▼");
+        let mut c = Canvas::new(1, 10);
+        c.scrollbar(0, 0, 10, 30, 10, 40, Style::default());
+        assert!(c.to_plain().ends_with("█\n█\n▼"));
+    }
+
+    #[test]
+    fn sgr_sequences_accumulate() {
+        let mut c = Canvas::new(2, 1);
+        c.put_ansi_row(0, 0, 2, "\x1b[38;5;196m\x1b[48;5;21m▀\x1b[0mx", Style::default());
+        assert_eq!(c.cells[0].style.describe(), "fg=196 bg=21");
+        assert_eq!(c.cells[1].style, Style::default());
+    }
+
+    #[test]
+    fn put_art_centres_and_crops_symmetrically() {
+        let mut c = Canvas::new(7, 3);
+        c.put_art(Rect::new(0, 0, 7, 3), &["ab".to_string()], Style::default());
+        assert_eq!(c.to_plain(), "       \n  ab   \n       ");
+        let mut c = Canvas::new(2, 1);
+        c.put_art(Rect::new(0, 0, 2, 1), &["abcdef".to_string()], Style::default());
+        assert_eq!(c.to_plain(), "cd");
     }
 
     #[test]
